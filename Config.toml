@@ -1,0 +1,7 @@
+[bot]
+webhook_url = "https://ab1e-212-225-225-60.ngrok-free.app"
+telegram_token = "7228127139:AAFq2tVqJbJtcKAGwv0CQfN-6AzGUDVtaYc"
+
+[solana]
+rpc_url = "mainnet-beta.solana.com"
+wallet = "frae7AtwagcebTnNNFaobGH2haFUGNpFniKELbuBi2z"
