@@ -6,6 +6,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+directories = "5.0.1"
 serde = "1.0.210"
 serde_toml = "0.0.1"
 solana-sdk = "2.0.9"

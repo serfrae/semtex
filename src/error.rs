@@ -5,8 +5,8 @@ pub enum SemtexError {
     #[error("Unknown error")]
     Unknown,
 
-    #[error("Couldn't open config: {0}")]
-    OpenFileError(#[from] std::io::Error),
+    #[error("IO Error: {0}")]
+    IoError(#[from] std::io::Error),
 
     #[error("Config deserialization error: {0}")]
     ConfigDeserializationError(#[from] toml::de::Error),
@@ -16,6 +16,13 @@ pub enum SemtexError {
 
     #[error("Request error: {0}")]
     RequestError(#[from] teloxide::RequestError),
+
+    #[error("Failed to retrieve path")]
+    NoPath,
+
+    #[error("Invalid path: {0}")]
+    InvalidPath(String),
+
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;

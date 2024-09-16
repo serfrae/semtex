@@ -1,8 +1,7 @@
 use {
     semtex::{
-        config::load_config,
+        config::{Config, load_config, get_keypair_file, create_keypair_file},
         error::{Result, SemtexError},
-        Config,
     },
     teloxide::{
         prelude::*,
@@ -120,6 +119,8 @@ impl Command {
             }
         }
     }
+
+    #[allow(dead_code)]
     fn into_str(&self) -> &str {
         match self {
             Command::Start => "start",
@@ -232,6 +233,13 @@ fn create_keyboard() -> InlineKeyboardMarkup {
 }
 
 async fn handle_start(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+    debug!("handle start");
+    let keypair = if let Ok(kp) = get_keypair_file() {
+        kp
+    } else {
+        create_keypair_file().map_err(
+    };
+
     bot.send_message(*chat_id, main_text())
         .parse_mode(ParseMode::Html)
         .reply_markup(create_keyboard())
@@ -240,6 +248,7 @@ async fn handle_start(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
 }
 
 async fn handle_start_bot(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+    debug!("handle start bot");
     bot.send_message(*chat_id, "Starting DEX Sniper...").await?;
     bot.send_message(
         *chat_id,
@@ -254,6 +263,7 @@ async fn handle_start_bot(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
 }
 
 async fn handle_stop_bot(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+    debug!("handle stop bot");
     bot.send_message(*chat_id, "Stopping DEX Sniper...").await?;
     bot.send_message(*chat_id, "DEX Sniper successfully stopped.")
         .await?;
@@ -265,6 +275,7 @@ async fn handle_stop_bot(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
 }
 
 async fn handle_balances(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+    debug!("handle balances");
     bot.send_message(*chat_id, "Retrieving balances...").await?;
     bot.send_message(*chat_id, "PLACEHOLDER").await?;
     bot.send_message(*chat_id, main_text())
@@ -275,6 +286,7 @@ async fn handle_balances(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
 }
 
 async fn handle_positions(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+    debug!("handle positions");
     bot.send_message(*chat_id, "Retrieving positions...")
         .await?;
     bot.send_message(*chat_id, "PLACEHOLDER").await?;
@@ -286,6 +298,7 @@ async fn handle_positions(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
 }
 
 async fn handle_emergency_sell(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+    debug!("handle emergency sell");
     bot.send_message(*chat_id, "Triggering emergency sell...")
         .await?;
     bot.send_message(*chat_id, "PLACEHOLDER").await?;
@@ -297,6 +310,7 @@ async fn handle_emergency_sell(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()
 }
 
 async fn handle_lockdown(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+    debug!("handle lockdown");
     bot.send_message(*chat_id, "Triggering emergency sell...")
         .await?;
     bot.send_message(*chat_id, "PLACEHOLDER").await?;
@@ -311,5 +325,7 @@ async fn handle_lockdown(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
 }
 
 async fn handle_secret(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+    debug!("handle secret");
     unimplemented!();
 }
+
