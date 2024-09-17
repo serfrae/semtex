@@ -23,6 +23,8 @@ pub enum SemtexError {
     #[error("Invalid path: {0}")]
     InvalidPath(String),
 
+    #[error("Pubsub client error: {0}")]
+    PubsubClientError(#[from] solana_client::pubsub_client::PubsubClientError),
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;

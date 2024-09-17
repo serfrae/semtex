@@ -8,7 +8,8 @@ use {
 #[derive(Debug, Deserialize)]
 pub struct Config {
     pub bot: BotConfig,
-    pub solana: SolanaConfig
+    pub solana: SolanaConfig,
+    pub wallets: WalletConfig,
 }
 
 #[derive(Debug, Deserialize)]
@@ -20,7 +21,31 @@ pub struct BotConfig {
 #[derive(Debug, Deserialize)]
 pub struct SolanaConfig {
     pub rpc_url: String,
-    pub wallet: String,
+    pub api_key: String,
+}
+
+impl SolanaConfig {
+	pub fn get_ws_url(&self) -> String {
+		if !self.api_key.is_empty() {
+			format!("wss://{}/?api-key={}", self.rpc_url, self.api_key)
+		} else {
+			format!("wss://{}/", self.rpc_url)
+		}
+	}
+
+	pub fn get_url(&self) -> String {
+		if !self.api_key.is_empty() {
+			format!("https://{}/?api-key={}", self.rpc_url, self.api_key)
+		} else {
+			format!("https://{}/", self.rpc_url)
+		}
+	}
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WalletConfig {
+    pub wallet_a: String,
+    pub wallet_b: String,
 }
 
 pub fn load_config(file_path: &str) -> Result<Config> {
