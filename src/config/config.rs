@@ -22,24 +22,7 @@ pub struct BotConfig {
 pub struct SolanaConfig {
     pub rpc_url: String,
     pub api_key: String,
-}
-
-impl SolanaConfig {
-	pub fn get_ws_url(&self) -> String {
-		if !self.api_key.is_empty() {
-			format!("wss://{}/?api-key={}", self.rpc_url, self.api_key)
-		} else {
-			format!("wss://{}/", self.rpc_url)
-		}
-	}
-
-	pub fn get_url(&self) -> String {
-		if !self.api_key.is_empty() {
-			format!("https://{}/?api-key={}", self.rpc_url, self.api_key)
-		} else {
-			format!("https://{}/", self.rpc_url)
-		}
-	}
+    pub dex_keys: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,4 +40,3 @@ pub fn load_config(file_path: &str) -> Result<Config> {
 
     Ok(config)
 }
-

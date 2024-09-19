@@ -1,5 +1,5 @@
 use {
-    crate::{config::SolanaConfig, error::Result},
+    crate::{config::SubscriptionConfig, error::Result},
     crossbeam_channel::Receiver,
     serde::de::DeserializeOwned,
     solana_client::pubsub_client::PubsubClientSubscription,
@@ -10,7 +10,7 @@ use {
 pub trait Subscribable: Sized + 'static {
     type Output: DeserializeOwned + Send;
     fn subscribe(
-        config: &SolanaConfig,
+        config: &SubscriptionConfig,
     ) -> Result<(
         PubsubClientSubscription<Self::Output>,
         Receiver<Self::Output>,

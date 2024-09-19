@@ -25,7 +25,7 @@ async fn main() -> Result<()> {
     let telegram_bot = TelegramBot::new(config.bot);
     let (tx, rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
     info!("Creating solana pubsub client...");
-    let ws_client = WsClient::<LogsSubscription>::new(config.solana, tx);
+    //let ws_client = WsClient::<LogsSubscription>::new(config.solana, tx);
 
     info!("Running data retrieval...");
     let _ws_handle = tokio::spawn(async move { ws_client.subscribe().await });

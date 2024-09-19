@@ -25,6 +25,9 @@ pub enum SemtexError {
 
     #[error("Pubsub client error: {0}")]
     PubsubClientError(#[from] solana_client::pubsub_client::PubsubClientError),
+
+    #[error("Join error: {0}")]
+    JoinError(#[from] tokio::task::JoinError),
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;

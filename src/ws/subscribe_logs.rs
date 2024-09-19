@@ -25,14 +25,9 @@ impl Subscribable for LogsSubscription {
         Receiver<Self::Output>,
     )> {
         let url = config.get_ws_url();
+        info!("{}", url);
 
-        let log_filter = RpcTransactionLogsFilter::Mentions(vec![
-            FLUXBEAM.to_string(),
-            METEORA.to_string(),
-            MOONSHOT.to_string(),
-            PUMP_FUN.to_string(),
-            RAYDIUM_V4.to_string(),
-        ]);
+        let log_filter = RpcTransactionLogsFilter::Mentions(vec![FLUXBEAM.to_string()]);
         let log_config = RpcTransactionLogsConfig {
             commitment: Some(CommitmentConfig::finalized()),
         };
@@ -40,6 +35,7 @@ impl Subscribable for LogsSubscription {
         info!("Subscribing to logs...");
         let (log_subscription, log_rx) =
             PubsubClient::logs_subscribe(url.as_str(), log_filter, log_config)?;
+        info!("Subscription successful...");
 
         Ok((log_subscription, log_rx))
     }
