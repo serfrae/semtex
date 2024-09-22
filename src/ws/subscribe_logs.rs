@@ -1,10 +1,6 @@
 use {
-    super::Subscribable,
-    crate::{
-        config::SolanaConfig,
-        constants::{FLUXBEAM, METEORA, MOONSHOT, PUMP_FUN, RAYDIUM_V4},
-        error::Result,
-    },
+    super::{Subscribable, SubscriptionConfig},
+    crate::error::Result,
     crossbeam_channel::Receiver,
     solana_client::{
         pubsub_client::{LogsSubscription, PubsubClient, PubsubClientSubscription},
@@ -19,7 +15,7 @@ impl Subscribable for LogsSubscription {
     type Output = Response<RpcLogsResponse>;
 
     fn subscribe(
-        config: &SolanaConfig,
+        config: &SubscriptionConfig,
     ) -> Result<(
         PubsubClientSubscription<Self::Output>,
         Receiver<Self::Output>,
@@ -27,7 +23,7 @@ impl Subscribable for LogsSubscription {
         let url = config.get_ws_url();
         info!("{}", url);
 
-        let log_filter = RpcTransactionLogsFilter::Mentions(vec![FLUXBEAM.to_string()]);
+        let log_filter = RpcTransactionLogsFilter::Mentions(vec![]);
         let log_config = RpcTransactionLogsConfig {
             commitment: Some(CommitmentConfig::finalized()),
         };

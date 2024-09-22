@@ -4,7 +4,7 @@ use {
         config::SolanaConfig,
         error::Result,
         pool::ThreadPool,
-        worker::{WorkerHandle, WorkerManager, Worker},
+        worker::{Worker, WorkerHandle, WorkerManager},
     },
     crossbeam::channel::{bounded, Receiver},
     std::{future::Future, pin::Pin, sync::Arc},
@@ -67,17 +67,13 @@ where
 {
     fn spawn_worker(&mut self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
-            let sub_config: SubscriptionConfig = SubscriptionConfig {
+            let sub_config = SubscriptionConfig {
                 rpc_url: self.config.rpc_url,
                 api_key: self.config.api_key,
                 account: "TODO".to_string(),
-                tx: self.tx.clone(),
-
             };
-            let worker = WsClient::new(
-                sub_config,
-                Arc::clone(&self.pool),
-            );
+
+            let worker = WsClient::new(sub_config, self.tx.clone(), self.pool);
 
             self.workers.push(worker);
         })
@@ -117,7 +113,8 @@ where
     T: Subscribable,
     T::Output: Send + 'static,
 {
-    pub config: SubscriptionConfig<T>,
+    pub config: SubscriptionConfig,
+    pub tx: crossbeam_channel::Sender<T::Output>,
 }
 
 impl<T> WsClient<T>
@@ -125,11 +122,12 @@ where
     T: Subscribable,
     T::Output: Send + 'static,
 {
-    pub fn new(config: SubscriptionConfig<T>, pool: Arc<ThreadPool>) -> WorkerHandle {
-        WorkerHandle::new(
-            Self { config },
-            pool,
-        )
+    pub fn new(
+        config: SubscriptionConfig,
+        tx: crossbeam_channel::Sender<T::Output>,
+        pool: Arc<ThreadPool>,
+    ) -> WorkerHandle {
+        WorkerHandle::new(Self { config, tx }, pool)
     }
 
     /// Starts the websocket subscription with ctrl+c for shutdown
@@ -139,7 +137,7 @@ where
 
         let (stop_tx, stop_rx) = bounded::<()>(1);
 
-        let rpc_tx = self.config.tx.clone();
+        let rpc_tx = self.tx.clone();
         tokio::task::spawn_blocking(move || {
             Self::receive_loop(rpc_tx, rx, stop_rx);
         });
@@ -154,7 +152,7 @@ where
     /// Receive loop for subscribed data. Will just continue to the next loop if an error
     /// is received. Stops on a stop signal
     fn receive_loop(
-        rpc_tx: crossbeam_channel::Sender<T::Output>,
+        tx: crossbeam_channel::Sender<T::Output>,
         rx: Receiver<T::Output>,
         stop_rx: Receiver<()>,
     ) {
@@ -163,7 +161,7 @@ where
                 recv(rx) -> result => {
                     match result {
                         Ok(response) => {
-                            match rpc_tx.send(response) {
+                            match tx.send(response) {
                             Ok(_) => continue,
                             Err(e) => {
                                 error!("Error sending data: {}", e);
@@ -187,13 +185,11 @@ where
 }
 
 impl<T> Worker for WsClient<T>
-    where
-T: Subscribable,
+where
+    T: Subscribable,
     T::Output: Send + 'static,
 {
-    fn run(self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>>{
-        Box::pin(async move {
-            self.subscribe().await
-        })
+    fn run(self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+        Box::pin(async move { self.subscribe().await })
     }
 }
