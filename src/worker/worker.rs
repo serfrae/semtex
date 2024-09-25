@@ -6,7 +6,7 @@ use {
 /// Trait for worker managers, worker managers should have a vector field to hold `WorkerHandles`
 /// to ensure that workers can be shutdown
 pub trait WorkerManager {
-    fn spawn_worker(&mut self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
+    fn spawn_worker(&mut self, id: u8) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
 
     fn shutdown_worker(
         &mut self,

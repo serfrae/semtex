@@ -1,4 +1,5 @@
 pub struct SubscriptionConfig {
+    pub id: u8,
     pub rpc_url: String,
     pub api_key: String,
     pub account: String,

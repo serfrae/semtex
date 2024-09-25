@@ -23,7 +23,7 @@ impl Subscribable for LogsSubscription {
         let url = config.get_ws_url();
         info!("{}", url);
 
-        let log_filter = RpcTransactionLogsFilter::Mentions(vec![]);
+        let log_filter = RpcTransactionLogsFilter::Mentions(vec![config.account.clone()]);
         let log_config = RpcTransactionLogsConfig {
             commitment: Some(CommitmentConfig::finalized()),
         };

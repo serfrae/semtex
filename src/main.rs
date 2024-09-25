@@ -3,7 +3,7 @@ use {
         config::{load_config, Config},
         error::Result,
         telegram::TelegramBot,
-        ws::WsClient,
+        ws::WsManager,
     },
     solana_client::pubsub_client::LogsSubscription,
     solana_rpc_client_api::response::{Response, RpcLogsResponse},
@@ -25,10 +25,10 @@ async fn main() -> Result<()> {
     let telegram_bot = TelegramBot::new(config.bot);
     let (tx, rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
     info!("Creating solana pubsub client...");
-    //let ws_client = WsClient::<LogsSubscription>::new(config.solana, tx);
+    let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, tx);
 
     info!("Running data retrieval...");
-    let _ws_handle = tokio::spawn(async move { ws_client.subscribe().await });
+    let _ws_handle = tokio::spawn(async move { ws_manager.run().await });
 
     info!("Running telegram bot...");
     let _bot_handle = tokio::spawn(async move { telegram_bot.run().await });

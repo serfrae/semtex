@@ -7,7 +7,7 @@ use {
         worker::{Worker, WorkerHandle, WorkerManager},
     },
     crossbeam::channel::{bounded, Receiver},
-    std::{future::Future, pin::Pin, sync::Arc},
+    std::{collections::HashMap, future::Future, pin::Pin, sync::Arc},
     tracing::{error, info},
 };
 
@@ -15,7 +15,7 @@ pub struct WsManager<T: Subscribable> {
     pub config: SolanaConfig,
     pub tx: crossbeam_channel::Sender<T::Output>,
     pub pool: Arc<ThreadPool>,
-    pub workers: Vec<WorkerHandle>,
+    pub workers: HashMap<u8, WorkerHandle>,
 }
 
 impl<T> WsManager<T>
@@ -30,15 +30,19 @@ where
             config,
             tx,
             pool,
-            workers: Vec::with_capacity(num_workers),
+            workers: HashMap::with_capacity(num_workers),
         }
     }
 
     pub async fn initialize(&mut self) {
         info!("Initialiazing minimum workers");
-        for i in 0..self.workers.capacity() {
+        // We use the lenth of the `dex_keys` array to initialize the minimum number of workers as
+        // internal implementation details of `HashMap` initializes its capacity in powers of 2 for
+        // certain optimisations leading to an out of bounds error if `workers.capacity()` is used
+        // instead
+        for i in 0..self.config.dex_keys.len() {
             info!("Initiailizing worker: {}", i);
-            self.spawn_worker().await;
+            self.spawn_worker(i as u8).await;
             info!("Worker initialized");
         }
     }
@@ -65,17 +69,18 @@ where
     T: Subscribable,
     T::Output: Send + 'static,
 {
-    fn spawn_worker(&mut self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    fn spawn_worker(&mut self, id: u8) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
             let sub_config = SubscriptionConfig {
-                rpc_url: self.config.rpc_url,
-                api_key: self.config.api_key,
-                account: "TODO".to_string(),
+                id,
+                rpc_url: self.config.rpc_url.clone(),
+                api_key: self.config.api_key.clone(),
+                account: self.config.dex_keys[id as usize].to_string(),
             };
 
-            let worker = WsClient::new(sub_config, self.tx.clone(), self.pool);
+            let worker = WsClient::<T>::new(sub_config, self.tx.clone(), self.pool.clone());
 
-            self.workers.push(worker);
+            self.workers.insert(id, worker);
         })
     }
 
@@ -93,7 +98,7 @@ where
         Box::pin(async move {
             let mut shutdown_tasks = Vec::new();
 
-            for handle in self.workers.drain(..) {
+            for (_, handle) in self.workers.drain() {
                 shutdown_tasks.push(handle.shutdown());
             }
 
