@@ -1,0 +1,3 @@
+pub const SOL: &str = "So11111111111111111111111111111111111111112";
+
+pub const RAYDIUM_POOL_INIT: &str = "initialize2";

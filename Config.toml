@@ -6,11 +6,11 @@ telegram_token = "7228127139:AAFq2tVqJbJtcKAGwv0CQfN-6AzGUDVtaYc"
 rpc_url = "api.mainnet-beta.solana.com"
 api_key = ""
 dex_keys = [
-    "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", # Pump.fun
+    #"6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", # Pump.fun
     "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8", # Raydium V4
-    "MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG", # Moonshot
-    "FLUXubRmkEi2q6K3Y9kBPg9248ggaZVsoSFhtJHSrm1X", # Fluxbeam
-    "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB", # Meteora
+    #"MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG", # Moonshot
+    #"FLUXubRmkEi2q6K3Y9kBPg9248ggaZVsoSFhtJHSrm1X", # Fluxbeam
+    #"Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB", # Meteora
 ]
 
 [wallets]

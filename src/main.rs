@@ -1,6 +1,7 @@
 use {
     semtex::{
         config::{load_config, Config},
+        processor::ProcessingManager,
         error::Result,
         telegram::TelegramBot,
         ws::WsManager,
@@ -23,28 +24,26 @@ async fn main() -> Result<()> {
 
     info!("Creating teloxide bot...");
     let telegram_bot = TelegramBot::new(config.bot);
-    let (tx, rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
+
+    let (ws_tx, ws_rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
+    let (proc_tx, _prox_rx) = crossbeam_channel::unbounded::<RpcLogsResponse>();
+
     info!("Creating solana pubsub client...");
-    let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, tx);
+    let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
+    let mut proc_manager = ProcessingManager::<Response<RpcLogsResponse>>::new(
+        ws_rx,
+        proc_tx,
+        5,
+    );
 
     info!("Running data retrieval...");
     let _ws_handle = tokio::spawn(async move { ws_manager.run().await });
 
+    info!("Running processors...");
+    let _proc_handle = tokio::spawn(async move { proc_manager.run().await });
+
     info!("Running telegram bot...");
     let _bot_handle = tokio::spawn(async move { telegram_bot.run().await });
-
-    let _data_handle = tokio::spawn(async move {
-        loop {
-            match rx.recv() {
-                Ok(data) => {
-                    info!("Received data: {:?}", data);
-                }
-                Err(e) => {
-                    tokio::task::yield_now().await;
-                }
-            }
-        }
-    });
 
     tokio::signal::ctrl_c().await?;
 
