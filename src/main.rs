@@ -1,13 +1,17 @@
 use {
     semtex::{
-        config::{load_config, Config},
-        processor::ProcessingManager,
+        config::{load_config, Config, ClientConfig},
         error::Result,
+        processor::ProcessingManager,
+        client::RpcManager,
         telegram::TelegramBot,
+        types::Protocol,
         ws::WsManager,
     },
     solana_client::pubsub_client::LogsSubscription,
     solana_rpc_client_api::response::{Response, RpcLogsResponse},
+    solana_sdk::signature::Signature,
+    solana_transaction_status::EncodedConfirmedTransactionWithStatusMeta,
     tracing::{debug, error, info, span, warn, Level},
 };
 
@@ -22,25 +26,35 @@ async fn main() -> Result<()> {
     info!("Getting config...");
     let config: Config = load_config("Config.toml")?;
 
+    let solana_config_clone = config.solana.clone();
+    let client_config = ClientConfig {
+        id: None,
+        rpc_url: solana_config_clone.rpc_url,
+        api_key: solana_config_clone.api_key,
+        target: None,
+    };
+
     info!("Creating teloxide bot...");
     let telegram_bot = TelegramBot::new(config.bot);
 
     let (ws_tx, ws_rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
-    let (proc_tx, _prox_rx) = crossbeam_channel::unbounded::<RpcLogsResponse>();
+    let (proc_tx, proc_rx) = crossbeam_channel::unbounded::<(Protocol, Signature)>();
+    let (rpc_pool_tx, _rpc_pool_rx) =
+        crossbeam_channel::unbounded::<(Protocol, EncodedConfirmedTransactionWithStatusMeta)>();
 
     info!("Creating solana pubsub client...");
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
-    let mut proc_manager = ProcessingManager::<Response<RpcLogsResponse>>::new(
-        ws_rx,
-        proc_tx,
-        5,
-    );
+    let mut proc_manager = ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5);
+    let mut rpc_transaction_manager = RpcManager::<(Protocol, Signature)>::new(client_config, proc_rx, rpc_pool_tx, 10);
 
     info!("Running data retrieval...");
     let _ws_handle = tokio::spawn(async move { ws_manager.run().await });
 
     info!("Running processors...");
     let _proc_handle = tokio::spawn(async move { proc_manager.run().await });
+
+    info!("Running rpc clients...");
+    let _rpc_handle = tokio::spawn(async move { rpc_transaction_manager.run().await });
 
     info!("Running telegram bot...");
     let _bot_handle = tokio::spawn(async move { telegram_bot.run().await });

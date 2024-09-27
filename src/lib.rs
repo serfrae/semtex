@@ -6,6 +6,7 @@ pub mod pool;
 pub mod processor;
 pub mod telegram;
 pub mod trade;
+pub mod types;
 pub mod worker;
 pub mod ws;
 
@@ -16,5 +17,6 @@ pub use pool::*;
 pub use processor::*;
 pub use telegram::*;
 pub use trade::*;
+pub use types::*;
 pub use worker::*;
 pub use ws::*;

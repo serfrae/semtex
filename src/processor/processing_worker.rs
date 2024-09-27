@@ -140,13 +140,21 @@ where
             loop {
                 match self.rx.recv() {
                     Ok(data) => {
-                        let _processed_data = match data.process() {
+                        let output = match data.process() {
                             Some(data) => data,
                             None => {
                                 tokio::task::yield_now().await;
                                 continue;
                             }
                         };
+
+                        match self.tx.send(output) {
+                            Ok(_) => continue,
+                            Err(e) => {
+                                tracing::error!("Error sending to processor: {}", e);
+                                continue;
+                            }
+                        }
                     }
                     Err(e) => {
                         tracing::error!("Processing error: {}", e);

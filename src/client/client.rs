@@ -1,7 +1,7 @@
 use {
     super::Gettable,
     crate::{
-        config::SolanaConfig,
+        config::ClientConfig,
         error::Result,
         pool::ThreadPool,
         worker::{Worker, WorkerHandle, WorkerManager},
@@ -14,7 +14,7 @@ where
     T: Gettable,
     T::Output: Send + 'static,
 {
-    config: SolanaConfig,
+    config: ClientConfig,
     pool: Arc<ThreadPool>,
     worker_threads: usize,
     workers: HashMap<u8, WorkerHandle>,
@@ -28,10 +28,10 @@ where
     T::Output: Send + 'static,
 {
     pub fn new(
-        config: SolanaConfig,
-        worker_threads: usize,
+        config: ClientConfig,
         rx: crossbeam_channel::Receiver<T>,
         tx: crossbeam_channel::Sender<T::Output>,
+        worker_threads: usize,
     ) -> Self {
         let pool = Arc::new(ThreadPool::new(worker_threads));
         let workers = HashMap::with_capacity(worker_threads);
@@ -117,7 +117,7 @@ where
     T: Gettable,
     T::Output: Send + 'static,
 {
-    config: SolanaConfig,
+    config: ClientConfig,
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
 }
@@ -128,7 +128,7 @@ where
     T::Output: Send + 'static,
 {
     pub fn new(
-        config: SolanaConfig,
+        config: ClientConfig,
         rx: crossbeam_channel::Receiver<T>,
         tx: crossbeam_channel::Sender<T::Output>,
         pool: Arc<ThreadPool>,
@@ -147,20 +147,20 @@ where
             loop {
                 match self.rx.recv() {
                     Ok(data) => {
-                        let output = match T::get(data, &self.config).await {
+                        let _output = match T::get(data, &self.config).await {
                             Ok(output) => output,
                             Err(e) => {
-                                tracing::error!("Error getting block: {}", e);
+                                tracing::error!("Error getting transaction: {}", e);
                                 continue;
                             }
                         };
-                        match self.tx.send(output) {
-                            Ok(_) => continue,
-                            Err(e) => {
-                                tracing::error!("Error sending to processor: {}", e);
-                                continue;
-                            }
-                        }
+                        //match self.tx.send(output) {
+                        //    Ok(_) => continue,
+                        //    Err(e) => {
+                        //        tracing::error!("Error sending to processor: {}", e);
+                        //        continue;
+                        //    }
+                        //}
                     }
                     Err(e) => {
                         tracing::error!("{}", e);

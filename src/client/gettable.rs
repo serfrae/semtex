@@ -1,5 +1,5 @@
 use {
-    crate::{config::SolanaConfig, error::Result},
+    crate::{config::ClientConfig, error::Result},
     std::{future::Future, pin::Pin},
 };
 
@@ -8,6 +8,6 @@ pub trait Gettable: Send + 'static {
     type Output;
     fn get(
         input: Self,
-        config: &SolanaConfig,
+        config: &ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<Self::Output>> + 'static + Send>>;
 }

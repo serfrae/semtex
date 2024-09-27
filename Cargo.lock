@@ -3207,6 +3207,7 @@ dependencies = [
  "solana-client",
  "solana-rpc-client-api",
  "solana-sdk",
+ "solana-transaction-status",
  "teloxide",
  "thiserror",
  "tokio",

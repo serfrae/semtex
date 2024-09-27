@@ -1,7 +1,7 @@
 use {
-    super::{Subscribable, SubscriptionConfig},
+    super::Subscribable,
     crate::{
-        config::SolanaConfig,
+        config::{ClientConfig, SolanaConfig},
         error::Result,
         pool::ThreadPool,
         worker::{Worker, WorkerHandle, WorkerManager},
@@ -71,11 +71,11 @@ where
 {
     fn spawn_worker(&mut self, id: u8) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
-            let sub_config = SubscriptionConfig {
-                id,
+            let sub_config = ClientConfig {
+                id: Some(id),
                 rpc_url: self.config.rpc_url.clone(),
                 api_key: self.config.api_key.clone(),
-                account: self.config.dex_keys[id as usize].to_string(),
+                target: Some(self.config.dex_keys[id as usize].to_string()),
             };
 
             let worker = WsClient::<T>::new(sub_config, self.tx.clone(), self.pool.clone());
@@ -118,7 +118,7 @@ where
     T: Subscribable,
     T::Output: Send + 'static,
 {
-    pub config: SubscriptionConfig,
+    pub config: ClientConfig,
     pub tx: crossbeam_channel::Sender<T::Output>,
 }
 
@@ -128,7 +128,7 @@ where
     T::Output: Send + 'static,
 {
     pub fn new(
-        config: SubscriptionConfig,
+        config: ClientConfig,
         tx: crossbeam_channel::Sender<T::Output>,
         pool: Arc<ThreadPool>,
     ) -> WorkerHandle {

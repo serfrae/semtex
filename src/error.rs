@@ -31,6 +31,12 @@ pub enum SemtexError {
 
     #[error("Invalid input string")]
     InvalidStr,
+
+    #[error("Request timeout")]
+    Timeout,
+
+    #[error("Solana client error: {0}")]
+    SolanaClientError(#[from] solana_client::client_error::ClientError),
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;

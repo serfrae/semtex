@@ -1,6 +1,6 @@
 use {
-    super::{Subscribable, SubscriptionConfig},
-    crate::error::Result,
+    super::Subscribable,
+    crate::{config::ClientConfig, error::Result},
     crossbeam_channel::Receiver,
     solana_client::{
         pubsub_client::{LogsSubscription, PubsubClient, PubsubClientSubscription},
@@ -15,7 +15,7 @@ impl Subscribable for LogsSubscription {
     type Output = Response<RpcLogsResponse>;
 
     fn subscribe(
-        config: &SubscriptionConfig,
+        config: &ClientConfig,
     ) -> Result<(
         PubsubClientSubscription<Self::Output>,
         Receiver<Self::Output>,
@@ -23,9 +23,12 @@ impl Subscribable for LogsSubscription {
         let url = config.get_ws_url();
         info!("{}", url);
 
-        let log_filter = RpcTransactionLogsFilter::Mentions(vec![config.account.clone()]);
+        let log_filter = RpcTransactionLogsFilter::Mentions(vec![config
+            .target
+            .clone()
+            .expect("No subsciption target")]);
         let log_config = RpcTransactionLogsConfig {
-            commitment: Some(CommitmentConfig::processed()),
+            commitment: Some(CommitmentConfig::confirmed()),
         };
 
         info!("Subscribing to logs...");
