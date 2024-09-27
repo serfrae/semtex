@@ -25,7 +25,7 @@ impl Subscribable for LogsSubscription {
 
         let log_filter = RpcTransactionLogsFilter::Mentions(vec![config.account.clone()]);
         let log_config = RpcTransactionLogsConfig {
-            commitment: Some(CommitmentConfig::finalized()),
+            commitment: Some(CommitmentConfig::processed()),
         };
 
         info!("Subscribing to logs...");
