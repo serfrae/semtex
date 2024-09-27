@@ -1,6 +1,6 @@
 use {
     super::Processable,
-    //crate::error::Result,
+    crate::error::{Result, SemtexError},
     solana_client::rpc_response::{Response, RpcLogsResponse},
     //tracing::{error, info},
 };
@@ -11,9 +11,9 @@ impl Processable for Response<RpcLogsResponse> {
     fn process(&self) -> Option<Self::Output> {
         let span = tracing::span!(tracing::Level::INFO, "process");
         let _guard = span.enter();
-        let (p, sig) = identify_protocol(&self.value)?;
-        tracing::info!("{}", p.into_str());
-        Some(sig)
+        let (p, log) = identify_protocol(&self.value)?;
+        tracing::info!("{:?}: Create Pool, Tx: {:?}", p, log.signature);
+        Some(log)
     }
 }
 
@@ -30,10 +30,22 @@ impl Protocol {
     pub fn into_str(&self) -> &'static str {
         match self {
             Self::Raydium => "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",
-            Self::PumpFun => "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", 
+            Self::PumpFun => "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",
             Self::Moonshot => "MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG",
             Self::Fluxbeam => "FLUXubRmkEi2q6K3Y9kBPg9248ggaZVsoSFhtJHSrm1X",
             Self::Meteora => "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB",
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn from_str(input: &str) -> Result<Self> {
+        match input {
+            "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8" => Ok(Self::Raydium),
+            "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P" => Ok(Self::PumpFun),
+            "MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG" => Ok(Self::Moonshot),
+            "FLUXubRmkEi2q6K3Y9kBPg9248ggaZVsoSFhtJHSrm1X" => Ok(Self::Fluxbeam),
+            "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB" => Ok(Self::Meteora),
+            _ => return Err(SemtexError::InvalidStr),
         }
     }
 
@@ -73,11 +85,8 @@ fn identify_protocol(log: &RpcLogsResponse) -> Option<(Protocol, RpcLogsResponse
                 tracing::debug!("Meteora");
                 Protocol::Meteora.match_pool_log(&log.logs[i + 1])?
             }
-            _ => {
-                continue
-            }
+            _ => continue,
         };
-        tracing::info!("{:?}: {:?}", protocol, log);
         return Some((protocol, log.clone()));
     }
     None

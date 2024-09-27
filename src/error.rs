@@ -28,6 +28,9 @@ pub enum SemtexError {
 
     #[error("Join error: {0}")]
     JoinError(#[from] tokio::task::JoinError),
+
+    #[error("Invalid input string")]
+    InvalidStr,
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;

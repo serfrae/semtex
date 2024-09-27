@@ -1,0 +1,173 @@
+use {
+    super::Gettable,
+    crate::{
+        config::SolanaConfig,
+        error::Result,
+        pool::ThreadPool,
+        worker::{Worker, WorkerHandle, WorkerManager},
+    },
+    std::{collections::HashMap, future::Future, pin::Pin, sync::Arc},
+};
+
+pub struct RpcManager<T>
+where
+    T: Gettable,
+    T::Output: Send + 'static,
+{
+    config: SolanaConfig,
+    pool: Arc<ThreadPool>,
+    worker_threads: usize,
+    workers: HashMap<u8, WorkerHandle>,
+    rx: crossbeam_channel::Receiver<T>,
+    tx: crossbeam_channel::Sender<T::Output>,
+}
+
+impl<T> RpcManager<T>
+where
+    T: Gettable,
+    T::Output: Send + 'static,
+{
+    pub fn new(
+        config: SolanaConfig,
+        worker_threads: usize,
+        rx: crossbeam_channel::Receiver<T>,
+        tx: crossbeam_channel::Sender<T::Output>,
+    ) -> Self {
+        let pool = Arc::new(ThreadPool::new(worker_threads));
+        let workers = HashMap::with_capacity(worker_threads);
+        Self {
+            config,
+            pool,
+            worker_threads,
+            workers,
+            rx,
+            tx,
+        }
+    }
+
+    pub async fn initialize(&mut self) {
+        tracing::info!("Initializing RPC Workers...");
+        for i in 0..self.worker_threads {
+            self.spawn_worker(i as u8).await;
+        }
+    }
+
+    pub async fn run(&mut self) -> Result<()> {
+        self.initialize().await;
+        let ctrl_c = tokio::spawn(async {
+            tokio::signal::ctrl_c()
+                .await
+                .expect("Failed to listen for Ctrl + C");
+            tracing::info!("Received Ctrl+C signal, shutting down...");
+        });
+        let _ = tokio::try_join!(ctrl_c);
+
+        self.shutdown_all().await?;
+
+        Ok(())
+    }
+}
+
+impl<T> WorkerManager for RpcManager<T>
+where
+    T: Gettable,
+    T::Output: Send + 'static,
+{
+    fn spawn_worker(&mut self, id: u8) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(async move {
+            let worker = RpcClient::<T>::new(
+                self.config.clone(),
+                self.rx.clone(),
+                self.tx.clone(),
+                self.pool.clone(),
+            );
+            self.workers.insert(id, worker);
+        })
+    }
+
+    fn shutdown_worker(
+        &mut self,
+        handle: WorkerHandle,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            handle.shutdown().await?;
+            Ok(())
+        })
+    }
+
+    fn shutdown_all(&mut self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move {
+            let mut shutdown_tasks = Vec::with_capacity(self.worker_threads);
+
+            for (_, handle) in self.workers.drain() {
+                shutdown_tasks.push(handle.shutdown());
+            }
+
+            for task in shutdown_tasks {
+                task.await?
+            }
+
+            Ok(())
+        })
+    }
+}
+
+pub struct RpcClient<T>
+where
+    T: Gettable,
+    T::Output: Send + 'static,
+{
+    config: SolanaConfig,
+    rx: crossbeam_channel::Receiver<T>,
+    tx: crossbeam_channel::Sender<T::Output>,
+}
+
+impl<T> RpcClient<T>
+where
+    T: Gettable,
+    T::Output: Send + 'static,
+{
+    pub fn new(
+        config: SolanaConfig,
+        rx: crossbeam_channel::Receiver<T>,
+        tx: crossbeam_channel::Sender<T::Output>,
+        pool: Arc<ThreadPool>,
+    ) -> WorkerHandle {
+        WorkerHandle::new(Self { config, rx, tx }, pool)
+    }
+}
+
+impl<T> Worker for RpcClient<T>
+where
+    T: Gettable,
+    T::Output: Send + 'static,
+{
+    fn run(self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+        Box::pin(async move {
+            loop {
+                match self.rx.recv() {
+                    Ok(data) => {
+                        let output = match T::get(data, &self.config).await {
+                            Ok(output) => output,
+                            Err(e) => {
+                                tracing::error!("Error getting block: {}", e);
+                                continue;
+                            }
+                        };
+                        match self.tx.send(output) {
+                            Ok(_) => continue,
+                            Err(e) => {
+                                tracing::error!("Error sending to processor: {}", e);
+                                continue;
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        tracing::error!("{}", e);
+                        tokio::task::yield_now().await;
+                    }
+                }
+            }
+        })
+    }
+}

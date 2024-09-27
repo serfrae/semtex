@@ -3,7 +3,7 @@ use {
     std::sync::Arc, tokio::sync::mpsc, tokio::task::JoinHandle, tracing::error,
 };
 
-/// Trait for worker managers, worker managers should have a vector field to hold `WorkerHandles`
+/// Trait for worker managers, worker managers should have a vector or a hashmap to hold `WorkerHandles`
 /// to ensure that workers can be shutdown
 pub trait WorkerManager {
     fn spawn_worker(&mut self, id: u8) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
@@ -20,7 +20,7 @@ pub trait Worker: Send + 'static {
     fn run(self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>>;
 }
 
-/// Run is called in constructor to get join handle so toavoid uncessary fiddling with `Option` and `take()`
+/// Run is called in constructor to get join handle so to avoid uncessary fiddling with `Option` and `take()`
 pub struct WorkerHandle {
     join_handle: JoinHandle<Result<()>>,
     shutdown_tx: mpsc::Sender<()>,
