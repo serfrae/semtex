@@ -1,11 +1,10 @@
-use crate::error::{Result, SemtexError};
+use {
+    crate::error::{Result, SemtexError},
+    solana_sdk::pubkey::Pubkey,
+    std::str::FromStr,
+};
 
 pub type Signature = String;
-
-#[derive(Clone, Debug)]
-pub struct ProtocolAccounts {
-    protocol: Protocol,
-}
 
 #[derive(Clone, Debug)]
 pub enum Protocol {
@@ -49,5 +48,128 @@ impl Protocol {
         };
 
         log.find(predicate).is_some().then(|| self)
+    }
+
+    pub fn get_ix_idx(&self) -> usize {
+        match self {
+            Self::Raydium => unimplemented!(),
+            Self::Moonshot => MoonshotAccounts::LOG_CREATE_IX_IDX,
+            Self::PumpFun => PumpFunAccounts::LOG_CREATE_IX_IDX,
+            Self::Fluxbeam => FluxbeamAccounts::LOG_CREATE_IX_IDX,
+            Self::Meteora => unimplemented!(),
+        }
+    }
+
+    pub fn get_accounts(&self, accounts: &[String]) -> Result<Accounts> {
+        Ok(match self {
+            Self::Raydium => unimplemented!(),
+            Self::Moonshot => Accounts::Moonshot(MoonshotAccounts::get_accounts(accounts)?),
+            Self::PumpFun => Accounts::PumpFun(PumpFunAccounts::get_accounts(accounts)?),
+            Self::Fluxbeam => Accounts::Fluxbeam(FluxbeamAccounts::get_accounts(accounts)?),
+            Self::Meteora => unimplemented!(),
+        })
+    }
+}
+
+#[derive(Debug)]
+pub enum Accounts {
+    Moonshot(MoonshotAccounts),
+    PumpFun(PumpFunAccounts),
+    Fluxbeam(FluxbeamAccounts),
+    //Meteora(MeteoraAccounts),
+    //Raydium(RaydiumAccounts),
+}
+
+pub trait GetAccounts: Sized {
+    fn get_accounts(accounts: &[String]) -> Result<Self>;
+}
+
+pub trait GetInstructionIndexes {
+    fn get_instruction_indexes() -> Self;
+}
+
+#[derive(Debug)]
+pub struct PumpFunAccounts {
+    pub mint: Pubkey,
+    pub bonding_curve: Pubkey,
+    pub assc_bonding_curve: Pubkey,
+    pub global: Pubkey,
+}
+
+impl PumpFunAccounts {
+    pub const LOG_CREATE_IX_IDX: usize = 3;
+    pub const LOG_CREATE_MINT_IDX: usize = 0;
+    pub const LOG_CREATE_BONDING_CURVE_IDX: usize = 2;
+    pub const LOG_CREATE_ASSC_BONDING_CURVE_IDX: usize = 3;
+    pub const LOG_CREATE_GLOBAL_IDX: usize = 4;
+}
+
+impl GetAccounts for PumpFunAccounts {
+    fn get_accounts(accounts: &[String]) -> Result<PumpFunAccounts> {
+        Ok(Self {
+            mint: Pubkey::from_str(&accounts[Self::LOG_CREATE_MINT_IDX])?,
+            bonding_curve: Pubkey::from_str(&accounts[Self::LOG_CREATE_BONDING_CURVE_IDX])?,
+            assc_bonding_curve: Pubkey::from_str(
+                &accounts[Self::LOG_CREATE_ASSC_BONDING_CURVE_IDX],
+            )?,
+            global: Pubkey::from_str(&accounts[Self::LOG_CREATE_GLOBAL_IDX])?,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct FluxbeamAccounts {
+    pub pool: Pubkey,
+    pub mint_a: Pubkey,
+    pub mint_b: Pubkey,
+    pub token_a: Pubkey,
+    pub token_b: Pubkey,
+}
+
+impl FluxbeamAccounts {
+    pub const LOG_CREATE_IX_IDX: usize = 11;
+    pub const LOG_CREATE_POOL_IDX: usize = 2;
+    pub const LOG_CREATE_MINT_A_IDX: usize = 4;
+    pub const LOG_CREATE_MINT_B_IDX: usize = 5;
+    pub const LOG_CREATE_TOKEN_A_IDX: usize = 6;
+    pub const LOG_CREATE_TOKEN_B_IDX: usize = 7;
+}
+
+impl GetAccounts for FluxbeamAccounts {
+    fn get_accounts(accounts: &[String]) -> Result<FluxbeamAccounts> {
+        Ok(Self {
+            pool: Pubkey::from_str(&accounts[Self::LOG_CREATE_POOL_IDX])?,
+            mint_a: Pubkey::from_str(&accounts[Self::LOG_CREATE_MINT_A_IDX])?,
+            mint_b: Pubkey::from_str(&accounts[Self::LOG_CREATE_MINT_B_IDX])?,
+            token_a: Pubkey::from_str(&accounts[Self::LOG_CREATE_TOKEN_A_IDX])?,
+            token_b: Pubkey::from_str(&accounts[Self::LOG_CREATE_TOKEN_B_IDX])?,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct MoonshotAccounts {
+    pub curve: Pubkey,
+    pub mint: Pubkey,
+    pub curve_ata: Pubkey,
+    pub config: Pubkey,
+}
+
+impl MoonshotAccounts {
+    pub const LOG_CREATE_IX_IDX: usize = 1;
+    pub const LOG_CREATE_CURVE_IDX: usize = 2;
+    pub const LOG_CREATE_MINT_IDX: usize = 3;
+    pub const LOG_CREATE_CURVE_ATA_IDX: usize = 4;
+    pub const LOG_CREATE_CONFIG_IDX: usize = 7;
+}
+
+impl GetAccounts for MoonshotAccounts {
+    fn get_accounts(accounts: &[String]) -> Result<MoonshotAccounts> {
+        Ok(Self {
+            curve: Pubkey::from_str(&accounts[Self::LOG_CREATE_CURVE_IDX])?,
+            mint: Pubkey::from_str(&accounts[Self::LOG_CREATE_MINT_IDX])?,
+            curve_ata: Pubkey::from_str(&accounts[Self::LOG_CREATE_CURVE_ATA_IDX])?,
+            config: Pubkey::from_str(&accounts[Self::LOG_CREATE_CONFIG_IDX])?,
+        })
     }
 }

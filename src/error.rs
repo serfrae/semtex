@@ -37,6 +37,9 @@ pub enum SemtexError {
 
     #[error("Solana client error: {0}")]
     SolanaClientError(#[from] solana_client::client_error::ClientError),
+
+    #[error("Pubkey parse error: {0}")]
+    PubkeyParseError(#[from] solana_sdk::pubkey::ParsePubkeyError),
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;
