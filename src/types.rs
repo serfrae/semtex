@@ -1,5 +1,6 @@
 use {
     crate::error::{Result, SemtexError},
+    anchor_lang::prelude::*,
     solana_sdk::pubkey::Pubkey,
     std::str::FromStr,
 };
@@ -172,4 +173,26 @@ impl GetAccounts for MoonshotAccounts {
             config: Pubkey::from_str(&accounts[Self::LOG_CREATE_CONFIG_IDX])?,
         })
     }
+}
+
+#[derive(Debug, AnchorDeserialize)]
+pub struct PumpFunGlobalAccount {
+    pub initialized: bool,
+    pub authority: Pubkey,
+    pub fee_recipient: Pubkey,
+    pub initial_virtual_token_reserves: u64,
+    pub initial_virtual_sol_reserves: u64,
+    pub initial_real_token_reserved: u64,
+    pub total_token_supply: u64,
+    pub fee_basis_points: u64,
+}
+
+#[derive(Debug, AnchorDeserialize)]
+pub struct PumpFunBCAccount {
+    pub virtual_token_reserves: u64,
+    pub virtaul_sol_reserves: u64,
+    pub real_token_reserves: u64,
+    pub real_sol_reserves: u64,
+    pub token_total_supply: u64,
+    pub complete: bool,
 }
