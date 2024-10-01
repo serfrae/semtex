@@ -3203,6 +3203,7 @@ dependencies = [
  "crossbeam-channel",
  "directories",
  "serde",
+ "serde_json",
  "serde_toml",
  "solana-client",
  "solana-rpc-client-api",

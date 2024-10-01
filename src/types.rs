@@ -2,7 +2,12 @@ use crate::error::{Result, SemtexError};
 
 pub type Signature = String;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+pub struct ProtocolAccounts {
+    protocol: Protocol,
+}
+
+#[derive(Clone, Debug)]
 pub enum Protocol {
     Raydium,
     PumpFun,
@@ -46,4 +51,3 @@ impl Protocol {
         log.find(predicate).is_some().then(|| self)
     }
 }
-

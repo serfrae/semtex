@@ -11,8 +11,7 @@ use {
     solana_client::pubsub_client::LogsSubscription,
     solana_rpc_client_api::response::{Response, RpcLogsResponse},
     solana_sdk::signature::Signature,
-    solana_transaction_status::EncodedConfirmedTransactionWithStatusMeta,
-    tracing::{debug, error, info, span, warn, Level},
+    tracing::{info, span, Level},
 };
 
 #[tokio::main]
@@ -40,7 +39,7 @@ async fn main() -> Result<()> {
     let (ws_tx, ws_rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
     let (proc_tx, proc_rx) = crossbeam_channel::unbounded::<(Protocol, Signature)>();
     let (rpc_pool_tx, _rpc_pool_rx) =
-        crossbeam_channel::unbounded::<(Protocol, EncodedConfirmedTransactionWithStatusMeta)>();
+        crossbeam_channel::unbounded::<()>();
 
     info!("Creating solana pubsub client...");
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
