@@ -147,7 +147,7 @@ where
             loop {
                 match self.rx.recv() {
                     Ok(data) => {
-                        let _output = match T::get(data, &self.config).await {
+                        let _output = match T::get(data, self.config.clone()).await {
                             Ok(output) => output,
                             Err(e) => {
                                 tracing::error!("Error getting transaction: {}", e);

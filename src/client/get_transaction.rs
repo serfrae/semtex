@@ -17,7 +17,7 @@ impl Gettable for (Protocol, Signature) {
     type Output = ();
     fn get(
         input: (Protocol, Signature),
-        config: &ClientConfig,
+        config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<Self::Output>> + Send + 'static>> {
         let url = config.get_url();
         let max_retries = 3;
@@ -62,28 +62,42 @@ impl Gettable for (Protocol, Signature) {
                 Err(_) => Err(SemtexError::Timeout),
             };
 
-            match txn?.transaction.transaction {
+            let accounts = match txn?.transaction.transaction {
                 EncodedTransaction::Json(ui_txn) => match ui_txn.message {
                     UiMessage::Parsed(ui_msg) => {
+                        if !protocol.check_len(&ui_msg.instructions) {
+                            tracing::warn!("Not enough instructions in retrieved transaction");
+                            return Err(SemtexError::NotEnoughInstructions(signature));
+                        }
                         match &ui_msg.instructions[protocol.get_ix_idx()] {
-                            UiInstruction::Compiled(_ui_comp_ix) => unimplemented!(),
                             UiInstruction::Parsed(ui_parsed_ix) => match ui_parsed_ix {
-                                UiParsedInstruction::Parsed(parsed_ix) => {
-                                    tracing::info!("{:?}", parsed_ix.parsed)
-                                }
                                 UiParsedInstruction::PartiallyDecoded(ui_partially_decoded_ix) => {
-                                    tracing::info!("{:?}", &ui_partially_decoded_ix);
-                                    let accounts =
-                                        protocol.get_accounts(&ui_partially_decoded_ix.accounts);
-                                    tracing::info!("{}, {:?}", signature, accounts);
+                                    protocol.get_accounts(&ui_partially_decoded_ix.accounts)
+                                }
+                                _ => {
+                                    tracing::warn!("UiParsedInstruction::Parsed");
+                                    return Err(SemtexError::UnhandledType);
                                 }
                             },
+                            _ => {
+                                tracing::warn!("UiInstruction::Compiled");
+                                return Err(SemtexError::UnhandledType);
+                            }
                         }
                     }
-                    UiMessage::Raw(_ui_raw_msg) => unimplemented!(),
+                    _ => {
+                        tracing::warn!("UiMessage::Raw");
+                        return Err(SemtexError::UnhandledType);
+                    }
                 },
-                _ => unimplemented!(),
+                _ => {
+                    tracing::warn!("EncodedTransaction::NotJson");
+                    return Err(SemtexError::UnhandledType);
+                }
             };
+
+            let details = accounts?.get_account_details(config.clone()).await?;
+            tracing::info!("{:?}", details);
 
             Ok(())
         })

@@ -1,4 +1,7 @@
-use thiserror::Error;
+use {
+    thiserror::Error,
+    solana_sdk::signature::Signature,
+};
 
 #[derive(Debug, Error)]
 pub enum SemtexError {
@@ -40,6 +43,21 @@ pub enum SemtexError {
 
     #[error("Pubkey parse error: {0}")]
     PubkeyParseError(#[from] solana_sdk::pubkey::ParsePubkeyError),
+
+    #[error("Not enough instructions")]
+    NotEnoughInstructions(Signature),
+
+    #[error("Program does not handle this type")]
+    UnhandledType,
+
+    #[error("Could not deserialize account details")]
+    DeserializationError,
+
+    #[error("Missing account")]
+    MissingAccount,
+
+    #[error("Unimplemented")]
+    Unimplemented,
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;

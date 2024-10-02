@@ -8,6 +8,6 @@ pub trait Gettable: Send + 'static {
     type Output;
     fn get(
         input: Self,
-        config: &ClientConfig,
+        config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<Self::Output>> + 'static + Send>>;
 }
