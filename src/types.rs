@@ -63,11 +63,11 @@ impl Protocol {
 
     pub fn get_ix_idx(&self) -> usize {
         match self {
-            Self::Raydium => unimplemented!(),
+            Self::Raydium => 0,
             Self::Moonshot => MoonshotAccounts::LOG_CREATE_IX_IDX,
             Self::PumpFun => PumpFunAccounts::LOG_CREATE_IX_IDX,
             Self::Fluxbeam => FluxbeamAccounts::LOG_CREATE_IX_IDX,
-            Self::Meteora => unimplemented!(),
+            Self::Meteora => 0,
         }
     }
 

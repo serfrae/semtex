@@ -74,8 +74,10 @@ impl Gettable for (Protocol, Signature) {
                                 UiParsedInstruction::PartiallyDecoded(ui_partially_decoded_ix) => {
                                     protocol.get_accounts(&ui_partially_decoded_ix.accounts)
                                 }
-                                _ => {
+                                UiParsedInstruction::Parsed(parsed_ix) => {
                                     tracing::warn!("UiParsedInstruction::Parsed");
+                                    tracing::warn!("{:?}", parsed_ix);
+                                    tracing::warn!("{:?}", parsed_ix.parsed);
                                     return Err(SemtexError::UnhandledType);
                                 }
                             },
