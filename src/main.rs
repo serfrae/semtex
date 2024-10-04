@@ -45,8 +45,8 @@ async fn main() -> Result<()> {
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
     let mut proc_manager = ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5);
     let mut rpc_transaction_manager =
-        RpcManager::<(Protocol, Signature)>::new(client_config.clone(), proc_rx, rpc_pool_tx, 10);
-    let position_manager = PositionManager::<Accounts>::new(client_config, rpc_pool_rx, 120);
+        RpcManager::<(Protocol, Signature)>::new(client_config.clone(), proc_rx, rpc_pool_tx, 1);
+    let position_manager = PositionManager::<Accounts>::new(client_config, rpc_pool_rx, 0);
 
     info!("Running data retrieval...");
     let _ws_handle = tokio::spawn(async move { ws_manager.run().await });
@@ -57,8 +57,7 @@ async fn main() -> Result<()> {
     info!("Running rpc clients...");
     let _rpc_handle = tokio::spawn(async move { rpc_transaction_manager.run().await });
 
-    info!("Running position manager...");
-    let _position_handle = tokio::spawn(async move { position_manager.run() });
+    let _position_handle = tokio::spawn(async move { position_manager.run().await });
 
     info!("Running telegram bot...");
     let _bot_handle = tokio::spawn(async move { telegram_bot.run().await });

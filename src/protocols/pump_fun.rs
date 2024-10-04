@@ -34,7 +34,7 @@ pub struct SellArgs {
 
 #[derive(Clone, Debug)]
 pub struct PumpFun {
-    pub mint: (Pubkey, Option<Mint>),
+    pub mint: (Pubkey, Option<Mint>, Option<Pubkey>),
     pub bonding_curve: (Pubkey, Option<PumpFunBCAccount>),
     pub assc_bonding_curve: Pubkey,
     pub global: (Pubkey, Option<PumpFunGlobalAccount>),
@@ -49,6 +49,7 @@ impl GetAccounts for PumpFun {
         Ok(Self {
             mint: (
                 Pubkey::from_str(&accounts[Self::LOG_CREATE_MINT_IDX])?,
+                None,
                 None,
             ),
             bonding_curve: (
@@ -172,6 +173,21 @@ impl Buyable for PumpFun {
             let pubkey = keypair.pubkey();
             let balance = client.get_balance(&pubkey).await?;
             let amount = balance.checked_div(10).ok_or(SemtexError::Overflow)?;
+            let token_program = self.mint.2.ok_or(SemtexError::MissingAccount)?;
+
+            let ata = spl_associated_token_account::get_associated_token_address_with_program_id(
+                &pubkey,
+                &self.mint.0,
+                &token_program,
+            );
+
+            let create_ata_ix =
+                spl_associated_token_account::instruction::create_associated_token_account(
+                    &pubkey,
+                    &pubkey,
+                    &self.mint.0,
+                    &token_program,
+                );
 
             accounts.push(AccountMeta::new_readonly(self.global.0, false));
             accounts.push(AccountMeta::new(
@@ -184,20 +200,13 @@ impl Buyable for PumpFun {
             accounts.push(AccountMeta::new_readonly(self.mint.0, false));
             accounts.push(AccountMeta::new(self.bonding_curve.0, false));
             accounts.push(AccountMeta::new(self.assc_bonding_curve, false));
-            accounts.push(AccountMeta::new(
-                spl_associated_token_account::get_associated_token_address_with_program_id(
-                    &pubkey,
-                    &self.mint.0,
-                    &spl_token_2022::id(),
-                ),
-                false,
-            ));
-            accounts.push(AccountMeta::new(pubkey, false));
+            accounts.push(AccountMeta::new(ata, false));
+            accounts.push(AccountMeta::new(pubkey, true));
             accounts.push(AccountMeta::new_readonly(
                 solana_program::system_program::ID,
                 false,
             ));
-            accounts.push(AccountMeta::new_readonly(spl_token_2022::id(), false));
+            accounts.push(AccountMeta::new_readonly(token_program, false));
             accounts.push(AccountMeta::new_readonly(
                 solana_program::sysvar::rent::ID,
                 false,
@@ -220,16 +229,15 @@ impl Buyable for PumpFun {
             let mut ix_data = Vec::with_capacity(256);
             ix_data.extend_from_slice(&ix_discriminator);
             args.serialize(&mut ix_data)?;
-            tracing::info!("Buy instruction data: {:?}", ix_data);
 
-            let ix = Instruction {
+            let buy_ix = Instruction {
                 program_id,
                 accounts,
                 data: ix_data,
             };
 
             let tx = Transaction::new_signed_with_payer(
-                &[ix],
+                &[create_ata_ix, buy_ix],
                 Some(&pubkey),
                 &[&keypair],
                 client.get_latest_blockhash().await?,
@@ -250,6 +258,7 @@ impl Sellable for PumpFun {
         config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
         Box::pin(async move {
+            tracing::info!("Executing sell for PumpFun");
             let program_id = Pubkey::from_str(Protocol::PumpFun.into_str())?;
             let mut accounts = Vec::with_capacity(11);
             let keypair = get_keypair_file()?;
@@ -259,7 +268,7 @@ impl Sellable for PumpFun {
             let ata = spl_associated_token_account::get_associated_token_address_with_program_id(
                 &pubkey,
                 &self.mint.0,
-                &spl_token_2022::id(),
+                &spl_token::id(),
             );
             let balance = client.get_token_account_balance(&ata).await?;
 
@@ -275,12 +284,12 @@ impl Sellable for PumpFun {
             accounts.push(AccountMeta::new(self.bonding_curve.0, false));
             accounts.push(AccountMeta::new(self.assc_bonding_curve, false));
             accounts.push(AccountMeta::new(ata, false));
-            accounts.push(AccountMeta::new(pubkey, false));
+            accounts.push(AccountMeta::new(pubkey, true));
             accounts.push(AccountMeta::new_readonly(
                 solana_program::system_program::ID,
                 false,
             ));
-            accounts.push(AccountMeta::new_readonly(spl_token_2022::id(), false));
+            accounts.push(AccountMeta::new_readonly(spl_token::id(), false));
             accounts.push(AccountMeta::new_readonly(
                 solana_program::sysvar::rent::ID,
                 false,
@@ -295,7 +304,7 @@ impl Sellable for PumpFun {
 
             let args = SellArgs {
                 amount,
-                min_sol_output: 1000,
+                min_sol_output: 0,
             };
 
             let ix_discriminator = get_discriminator("global", "sell");
@@ -390,11 +399,15 @@ impl GetAccountDetails for PumpFun {
                 return Err(SemtexError::MissingAccount);
             };
 
+            let token_program = details[0].as_ref().map(|acc| acc.owner);
+
+            tracing::debug!("{:?}", details[0]);
             self.mint.1 = Some(mint?.base);
+            self.mint.2 = token_program;
             self.global.1 = Some(global?);
             self.bonding_curve.1 = Some(bonding_curve?);
 
-            tracing::info!("PumpFun account details: {:?}", self);
+            tracing::debug!("PumpFun account details: {:?}", self);
 
             Ok(())
         })

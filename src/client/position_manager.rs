@@ -1,6 +1,10 @@
 use {
-    crate::{config::ClientConfig, sellable::Sellable},
-    std::sync::{Arc, RwLock},
+    crate::{config::ClientConfig, error::Result, sellable::Sellable},
+    std::{
+        future::Future,
+        pin::Pin,
+        sync::{Arc, RwLock},
+    },
     tokio::task::JoinHandle,
 };
 
@@ -23,6 +27,7 @@ where
         duration: i64,
     ) -> Self {
         let positions: Arc<RwLock<Vec<(i64, T)>>> = Arc::new(RwLock::new(Vec::new()));
+        tracing::info!("Creating position manager...");
 
         Self {
             config,
@@ -34,14 +39,18 @@ where
         }
     }
 
-    pub fn run(mut self) {
+    pub async fn run(mut self) -> Result<()> {
+        tracing::info!("Running position manager...");
         let positions = Arc::clone(&self.positions);
+        let rx = self.rx.clone();
 
         self.recv_handle = Some(tokio::spawn(async move {
             loop {
-                match self.rx.recv() {
+                tracing::info!("Waiting for position...");
+                match rx.recv() {
                     Ok(data) => match positions.write() {
                         Ok(mut positions) => {
+                            tracing::info!("Received position");
                             positions.push(data);
                         }
                         Err(e) => {
@@ -50,7 +59,7 @@ where
                     },
                     Err(e) => {
                         tracing::error!("Error getting position: {}", e);
-                        tokio::task::yield_now().await;
+                        //tokio::task::yield_now().await;
                     }
                 }
             }
@@ -83,6 +92,7 @@ where
                     };
 
                     if !to_sell.is_empty() {
+                        tracing::info!("Positions to sell");
                         match positions.write() {
                             Ok(mut positions) => {
                                 for i in to_sell.iter().rev() {
@@ -101,5 +111,31 @@ where
                 }
             }
         }));
+
+        let ctrl_c = tokio::spawn(async {
+            tokio::signal::ctrl_c()
+                .await
+                .expect("Failed to listen for Ctrl+C event");
+            tracing::info!("Received Ctrl+C signal, shutting down...");
+        });
+
+        let _ = tokio::try_join!(ctrl_c);
+        self.stop().await?;
+
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async {
+            if let Some(handle) = self.recv_handle.take() {
+                handle.abort();
+            }
+
+            if let Some(handle) = self.read_handle.take() {
+                handle.abort();
+            }
+
+            Ok(())
+        })
     }
 }
