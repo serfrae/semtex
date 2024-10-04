@@ -1,11 +1,12 @@
 use {
     semtex::{
-        config::{load_config, Config, ClientConfig},
-        error::Result,
-        processor::ProcessingManager,
         client::RpcManager,
+        config::{load_config, ClientConfig, Config},
+        error::Result,
+        position_manager::PositionManager,
+        processor::ProcessingManager,
         telegram::TelegramBot,
-        types::Protocol,
+        types::{Accounts, Protocol},
         ws::WsManager,
     },
     solana_client::pubsub_client::LogsSubscription,
@@ -38,13 +39,14 @@ async fn main() -> Result<()> {
 
     let (ws_tx, ws_rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
     let (proc_tx, proc_rx) = crossbeam_channel::unbounded::<(Protocol, Signature)>();
-    let (rpc_pool_tx, _rpc_pool_rx) =
-        crossbeam_channel::unbounded::<()>();
+    let (rpc_pool_tx, rpc_pool_rx) = crossbeam_channel::unbounded::<(i64, Accounts)>();
 
     info!("Creating solana pubsub client...");
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
     let mut proc_manager = ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5);
-    let mut rpc_transaction_manager = RpcManager::<(Protocol, Signature)>::new(client_config, proc_rx, rpc_pool_tx, 10);
+    let mut rpc_transaction_manager =
+        RpcManager::<(Protocol, Signature)>::new(client_config.clone(), proc_rx, rpc_pool_tx, 10);
+    let position_manager = PositionManager::<Accounts>::new(client_config, rpc_pool_rx, 120);
 
     info!("Running data retrieval...");
     let _ws_handle = tokio::spawn(async move { ws_manager.run().await });
@@ -54,6 +56,9 @@ async fn main() -> Result<()> {
 
     info!("Running rpc clients...");
     let _rpc_handle = tokio::spawn(async move { rpc_transaction_manager.run().await });
+
+    info!("Running position manager...");
+    let _position_handle = tokio::spawn(async move { position_manager.run() });
 
     info!("Running telegram bot...");
     let _bot_handle = tokio::spawn(async move { telegram_bot.run().await });

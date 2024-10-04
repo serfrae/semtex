@@ -8,14 +8,14 @@ use {
     },
     solana_client::nonblocking::rpc_client::RpcClient,
     solana_rpc_client_api::config::RpcTransactionConfig,
-    solana_sdk::{commitment_config::CommitmentConfig, pubkey::Pubkey, signature::Signature},
+    solana_sdk::{commitment_config::CommitmentConfig, signature::Signature},
     solana_transaction_status::*,
     std::{future::Future, pin::Pin},
     tokio::time::{sleep, timeout, Duration},
 };
 
 impl Gettable for (Protocol, Signature) {
-    type Output = (); //(i64, T: Sellable + 'static + Send + Sync);
+    type Output = (i64, Accounts);
     fn get(
         input: (Protocol, Signature),
         config: ClientConfig,
@@ -101,9 +101,10 @@ impl Gettable for (Protocol, Signature) {
 
             let mut accounts = accounts?;
             accounts.get_account_details(config.clone()).await?;
-            accounts.execute_buy(config.clone()).await?;
+            accounts.clone().execute_buy(config.clone()).await?;
+            let timestamp = chrono::Utc::now().timestamp();
 
-            Ok(())
+            Ok((timestamp, accounts))
         })
     }
 }

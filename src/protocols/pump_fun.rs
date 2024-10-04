@@ -29,7 +29,7 @@ pub struct BuyArgs {
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug)]
 pub struct SellArgs {
     amount: u64,
-    max_sol_output: u64,
+    min_sol_output: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -170,6 +170,8 @@ impl Buyable for PumpFun {
             let mut accounts = Vec::with_capacity(12);
             let keypair = get_keypair_file()?;
             let pubkey = keypair.pubkey();
+            let balance = client.get_balance(&pubkey).await?;
+            let amount = balance.checked_div(10).ok_or(SemtexError::Overflow)?;
 
             accounts.push(AccountMeta::new_readonly(self.global.0, false));
             accounts.push(AccountMeta::new(
@@ -203,16 +205,21 @@ impl Buyable for PumpFun {
             accounts.push(AccountMeta::new_readonly(self.event_authority, false));
             accounts.push(AccountMeta::new_readonly(program_id, false));
 
+            let max_cost = amount
+                .checked_div(10)
+                .ok_or(SemtexError::Overflow)?
+                .checked_add(amount)
+                .ok_or(SemtexError::Overflow)?;
+
             let args = BuyArgs {
-                amount: 100,
-                max_sol_cost: 100,
+                amount,
+                max_sol_cost: max_cost,
             };
 
-            let ix_discriminator = get_discriminator("buy");
-            let serialized_args = args.try_to_vec()?;
+            let ix_discriminator = get_discriminator("global", "buy");
             let mut ix_data = Vec::with_capacity(256);
             ix_data.extend_from_slice(&ix_discriminator);
-            ix_data.extend_from_slice(&serialized_args);
+            args.serialize(&mut ix_data)?;
             tracing::info!("Buy instruction data: {:?}", ix_data);
 
             let ix = Instruction {
@@ -249,6 +256,12 @@ impl Sellable for PumpFun {
             let pubkey = keypair.pubkey();
             let client =
                 RpcClient::new_with_commitment(config.get_url(), CommitmentConfig::confirmed());
+            let ata = spl_associated_token_account::get_associated_token_address_with_program_id(
+                &pubkey,
+                &self.mint.0,
+                &spl_token_2022::id(),
+            );
+            let balance = client.get_token_account_balance(&ata).await?;
 
             accounts.push(AccountMeta::new_readonly(self.global.0, false));
             accounts.push(AccountMeta::new(
@@ -261,14 +274,7 @@ impl Sellable for PumpFun {
             accounts.push(AccountMeta::new_readonly(self.mint.0, false));
             accounts.push(AccountMeta::new(self.bonding_curve.0, false));
             accounts.push(AccountMeta::new(self.assc_bonding_curve, false));
-            accounts.push(AccountMeta::new(
-                spl_associated_token_account::get_associated_token_address_with_program_id(
-                    &pubkey,
-                    &self.mint.0,
-                    &spl_token_2022::id(),
-                ),
-                false,
-            ));
+            accounts.push(AccountMeta::new(ata, false));
             accounts.push(AccountMeta::new(pubkey, false));
             accounts.push(AccountMeta::new_readonly(
                 solana_program::system_program::ID,
@@ -282,16 +288,20 @@ impl Sellable for PumpFun {
             accounts.push(AccountMeta::new_readonly(self.event_authority, false));
             accounts.push(AccountMeta::new_readonly(program_id, false));
 
+            let amount = spl_token::ui_amount_to_amount(
+                balance.ui_amount.ok_or(SemtexError::MissingAccount)?,
+                self.mint.1.ok_or(SemtexError::MissingAccount)?.decimals,
+            );
+
             let args = SellArgs {
-                amount: 1,
-                max_sol_output: 1,
+                amount,
+                min_sol_output: 1000,
             };
 
-            let ix_discriminator = get_discriminator("sell");
-            let serialized_args = args.try_to_vec()?;
+            let ix_discriminator = get_discriminator("global", "sell");
             let mut ix_data = Vec::with_capacity(256);
             ix_data.extend_from_slice(&ix_discriminator);
-            ix_data.extend_from_slice(&serialized_args);
+            args.serialize(&mut ix_data)?;
 
             let ix = Instruction {
                 program_id,

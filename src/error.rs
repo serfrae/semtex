@@ -58,6 +58,9 @@ pub enum SemtexError {
 
     #[error("Unimplemented")]
     Unimplemented,
+
+    #[error("Overflow")]
+    Overflow,
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;
