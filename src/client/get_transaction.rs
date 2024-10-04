@@ -15,7 +15,7 @@ use {
 };
 
 impl Gettable for (Protocol, Signature) {
-    type Output = (i64, Vec<Pubkey>);
+    type Output = (); //(i64, T: Sellable + 'static + Send + Sync);
     fn get(
         input: (Protocol, Signature),
         config: ClientConfig,
@@ -99,9 +99,7 @@ impl Gettable for (Protocol, Signature) {
                 }
             };
 
-            accounts?.get_account_details(config.clone()).await?;
-
-            tracing::info!("{:?}", accounts);
+            let accounts = accounts?.clone().get_account_details(config.clone()).await?;
 
             Ok(())
         })

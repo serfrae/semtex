@@ -91,7 +91,7 @@ impl Protocol {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Accounts {
     PumpFun(PumpFun),
     //Moonshot(MoonshotAccounts),

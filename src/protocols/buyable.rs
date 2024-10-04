@@ -7,7 +7,7 @@ use {
 pub trait Buyable {
     type Output;
     fn execute_buy(
-        &self,
+        self,
         amount: u64,
-    ) -> Pin<Box<dyn Future<Output = Result<Signature>> + Send + 'static>>;
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>>;
 }

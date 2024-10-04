@@ -18,12 +18,13 @@ use {
     tokio::time::{sleep, timeout, Duration},
 };
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct PumpFun {
     pub mint: (Pubkey, Option<Mint>),
     pub bonding_curve: (Pubkey, Option<PumpFunBCAccount>),
     pub assc_bonding_curve: Pubkey,
     pub global: (Pubkey, Option<PumpFunGlobalAccount>),
+    pub event_authority: Pubkey,
 }
 
 impl GetAccounts for PumpFun {
@@ -44,11 +45,12 @@ impl GetAccounts for PumpFun {
                 Pubkey::from_str(&accounts[Self::LOG_CREATE_GLOBAL_IDX])?,
                 None,
             ),
+            event_authority: Pubkey::from_str(&accounts[Self::LOG_CREATE_EVENT_AUTHORITY_IDX])?,
         })
     }
 }
 
-#[derive(Debug, AnchorDeserialize)]
+#[derive(Clone, Debug, AnchorDeserialize)]
 pub struct PumpFunGlobalAccount {
     pub initialized: bool,
     pub authority: Pubkey,
@@ -60,7 +62,7 @@ pub struct PumpFunGlobalAccount {
     pub fee_basis_points: u64,
 }
 
-#[derive(Debug, AnchorDeserialize)]
+#[derive(Clone, Debug, AnchorDeserialize)]
 pub struct PumpFunBCAccount {
     pub virtual_token_reserves: u64,
     pub virtual_sol_reserves: u64,
@@ -76,6 +78,7 @@ impl PumpFun {
     pub const LOG_CREATE_BONDING_CURVE_IDX: usize = 2;
     pub const LOG_CREATE_ASSC_BONDING_CURVE_IDX: usize = 3;
     pub const LOG_CREATE_GLOBAL_IDX: usize = 4;
+    pub const LOG_CREATE_EVENT_AUTHORITY_IDX: usize = 12;
     pub const BUY_IX_IDX: usize = 3;
     pub const SELL_IX_IDX: usize = 4;
 
@@ -137,22 +140,98 @@ impl PumpFun {
 }
 
 impl Buyable for PumpFun {
-    type Output = Signature;
+    type Output = ();
     fn execute_buy(
-        &self,
+        self,
         amount: u64,
-    ) -> Pin<Box<dyn Future<Output = Result<Signature>> + 'static + Send>> {
-        unimplemented!();
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + 'static + Send>> {
+        Box::pin(async move {
+            let program_id = Pubkey::from_str(Protocol::PumpFun.into_str())?;
+            let mut accounts = Vec::with_capacity(11);
+            let wallet = get_keypair_file()?.pubkey();
+
+            accounts.push(AccountMeta::new_readonly(self.global.0, false));
+            accounts.push(AccountMeta::new(
+                self.global
+                    .1
+                    .ok_or(SemtexError::MissingAccount)?
+                    .fee_recipient,
+                false,
+            ));
+            accounts.push(AccountMeta::new_readonly(self.mint.0, false));
+            accounts.push(AccountMeta::new(self.bonding_curve.0, false));
+            accounts.push(AccountMeta::new(self.assc_bonding_curve, false));
+            accounts.push(AccountMeta::new(
+                spl_associated_token_account::get_associated_token_address_with_program_id(
+                    &wallet,
+                    &self.mint.0,
+                    &spl_token_2022::id(),
+                ),
+                false,
+            ));
+            accounts.push(AccountMeta::new(wallet, false));
+            accounts.push(AccountMeta::new_readonly(
+                solana_program::system_program::ID,
+                false,
+            ));
+            accounts.push(AccountMeta::new_readonly(spl_token_2022::id(), false));
+            accounts.push(AccountMeta::new_readonly(
+                solana_program::sysvar::rent::ID,
+                false,
+            ));
+            accounts.push(AccountMeta::new_readonly(self.event_authority, false));
+            accounts.push(AccountMeta::new_readonly(program_id, false));
+
+            Ok(())
+        })
     }
 }
 
 impl Sellable for PumpFun {
-    type Output = Signature;
+    type Output = ();
     fn execute_sell(
-        &self,
+        self,
         amount: u64,
-    ) -> Pin<Box<dyn Future<Output = Result<Signature>> + Send + 'static>> {
-        unimplemented!();
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+        Box::pin(async move {
+            let program_id = Pubkey::from_str(Protocol::PumpFun.into_str())?;
+            let mut accounts = Vec::with_capacity(11);
+            let wallet = get_keypair_file()?.pubkey();
+
+            accounts.push(AccountMeta::new_readonly(self.global.0, false));
+            accounts.push(AccountMeta::new(
+                self.global
+                    .1
+                    .ok_or(SemtexError::MissingAccount)?
+                    .fee_recipient,
+                false,
+            ));
+            accounts.push(AccountMeta::new_readonly(self.mint.0, false));
+            accounts.push(AccountMeta::new(self.bonding_curve.0, false));
+            accounts.push(AccountMeta::new(self.assc_bonding_curve, false));
+            accounts.push(AccountMeta::new(
+                spl_associated_token_account::get_associated_token_address_with_program_id(
+                    &wallet,
+                    &self.mint.0,
+                    &spl_token_2022::id(),
+                ),
+                false,
+            ));
+            accounts.push(AccountMeta::new(wallet, false));
+            accounts.push(AccountMeta::new_readonly(
+                solana_program::system_program::ID,
+                false,
+            ));
+            accounts.push(AccountMeta::new_readonly(spl_token_2022::id(), false));
+            accounts.push(AccountMeta::new_readonly(
+                solana_program::sysvar::rent::ID,
+                false,
+            ));
+            accounts.push(AccountMeta::new_readonly(self.event_authority, false));
+            accounts.push(AccountMeta::new_readonly(program_id, false));
+
+            Ok(())
+        })
     }
 }
 
@@ -225,6 +304,8 @@ impl GetAccountDetails for PumpFun {
             self.mint.1 = Some(mint?.base);
             self.global.1 = Some(global?);
             self.bonding_curve.1 = Some(bonding_curve?);
+
+            tracing::info!("PumpFun account details: {:?}", self);
 
             Ok(())
         })
