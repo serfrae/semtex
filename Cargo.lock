@@ -3513,12 +3513,14 @@ name = "semtex"
 version = "0.1.0"
 dependencies = [
  "anchor-lang",
+ "borsh 1.5.1",
  "crossbeam",
  "crossbeam-channel",
  "directories",
  "serde",
  "serde_json",
  "serde_toml",
+ "sha2 0.10.8",
  "solana-client",
  "solana-program 2.0.11",
  "solana-rpc-client-api",

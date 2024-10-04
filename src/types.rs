@@ -117,3 +117,33 @@ impl GetAccountDetails for Accounts {
         })
     }
 }
+
+impl Buyable for Accounts {
+    type Output = ();
+    fn execute_buy(self, config: ClientConfig) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+        Box::pin(async move {
+            Ok(match self {
+                Self::PumpFun(accounts) => accounts.execute_buy(config).await?,
+                //Self::Moonshot(_accounts) => return Err(SemtexError::Unimplemented),
+                //Self::Fluxbeam(_accounts) => return Err(SemtexError::Unimplemented),
+                //Self::Meteora(accounts) => Box::pin(accounts.get_account_details(config)),
+                //Self::Raydium(accounts) => Box::pin(accounts.get_account_details(config)),
+            })
+        })
+    }
+}
+
+impl Sellable for Accounts {
+    type Output = ();
+    fn execute_sell(self, config: ClientConfig) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+        Box::pin(async move {
+            Ok(match self {
+                Self::PumpFun(accounts) => accounts.execute_sell(config).await?,
+                //Self::Moonshot(_accounts) => return Err(SemtexError::Unimplemented),
+                //Self::Fluxbeam(_accounts) => return Err(SemtexError::Unimplemented),
+                //Self::Meteora(accounts) => Box::pin(accounts.get_account_details(config)),
+                //Self::Raydium(accounts) => Box::pin(accounts.get_account_details(config)),
+            })
+        })
+    }
+}

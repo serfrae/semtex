@@ -3,7 +3,7 @@ use {
     crate::{
         config::ClientConfig,
         error::{Result, SemtexError},
-        protocols::GetAccountDetails,
+        protocols::{Buyable, GetAccountDetails},
         types::*,
     },
     solana_client::nonblocking::rpc_client::RpcClient,
@@ -99,7 +99,9 @@ impl Gettable for (Protocol, Signature) {
                 }
             };
 
-            let accounts = accounts?.clone().get_account_details(config.clone()).await?;
+            let mut accounts = accounts?;
+            accounts.get_account_details(config.clone()).await?;
+            accounts.execute_buy(config.clone()).await?;
 
             Ok(())
         })

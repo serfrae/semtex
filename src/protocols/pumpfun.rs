@@ -3,20 +3,34 @@ use {
     crate::{
         config::{keypair::get_keypair_file, ClientConfig},
         error::{Result, SemtexError},
+        get_discriminator,
         types::Protocol,
     },
-    anchor_lang::{prelude::*, AnchorDeserialize},
+    anchor_lang::{prelude::*, AnchorDeserialize, AnchorSerialize},
     solana_client::nonblocking::rpc_client::RpcClient,
     solana_sdk::{
         commitment_config::CommitmentConfig,
-        instruction::AccountMeta,
+        instruction::{AccountMeta, Instruction},
         pubkey::Pubkey,
-        signature::{Signature, Signer},
+        signature::Signer,
+        transaction::Transaction,
     },
     spl_token_2022::{extension::StateWithExtensions, state::Mint},
     std::{future::Future, pin::Pin, str::FromStr},
     tokio::time::{sleep, timeout, Duration},
 };
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug)]
+pub struct BuyArgs {
+    amount: u64,
+    max_sol_cost: u64,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug)]
+pub struct SellArgs {
+    amount: u64,
+    max_sol_output: u64,
+}
 
 #[derive(Clone, Debug)]
 pub struct PumpFun {
@@ -29,6 +43,9 @@ pub struct PumpFun {
 
 impl GetAccounts for PumpFun {
     fn get_accounts(accounts: &[String]) -> Result<PumpFun> {
+        if accounts.len() < 13 {
+            return Err(SemtexError::MissingAccount);
+        }
         Ok(Self {
             mint: (
                 Pubkey::from_str(&accounts[Self::LOG_CREATE_MINT_IDX])?,
@@ -143,12 +160,16 @@ impl Buyable for PumpFun {
     type Output = ();
     fn execute_buy(
         self,
-        amount: u64,
+        config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + 'static + Send>> {
+        tracing::info!("Executing buy for PumpFun");
         Box::pin(async move {
+            let client =
+                RpcClient::new_with_commitment(config.get_url(), CommitmentConfig::confirmed());
             let program_id = Pubkey::from_str(Protocol::PumpFun.into_str())?;
-            let mut accounts = Vec::with_capacity(11);
-            let wallet = get_keypair_file()?.pubkey();
+            let mut accounts = Vec::with_capacity(12);
+            let keypair = get_keypair_file()?;
+            let pubkey = keypair.pubkey();
 
             accounts.push(AccountMeta::new_readonly(self.global.0, false));
             accounts.push(AccountMeta::new(
@@ -163,13 +184,13 @@ impl Buyable for PumpFun {
             accounts.push(AccountMeta::new(self.assc_bonding_curve, false));
             accounts.push(AccountMeta::new(
                 spl_associated_token_account::get_associated_token_address_with_program_id(
-                    &wallet,
+                    &pubkey,
                     &self.mint.0,
                     &spl_token_2022::id(),
                 ),
                 false,
             ));
-            accounts.push(AccountMeta::new(wallet, false));
+            accounts.push(AccountMeta::new(pubkey, false));
             accounts.push(AccountMeta::new_readonly(
                 solana_program::system_program::ID,
                 false,
@@ -181,6 +202,34 @@ impl Buyable for PumpFun {
             ));
             accounts.push(AccountMeta::new_readonly(self.event_authority, false));
             accounts.push(AccountMeta::new_readonly(program_id, false));
+
+            let args = BuyArgs {
+                amount: 100,
+                max_sol_cost: 100,
+            };
+
+            let ix_discriminator = get_discriminator("buy");
+            let serialized_args = args.try_to_vec()?;
+            let mut ix_data = Vec::with_capacity(256);
+            ix_data.extend_from_slice(&ix_discriminator);
+            ix_data.extend_from_slice(&serialized_args);
+            tracing::info!("Buy instruction data: {:?}", ix_data);
+
+            let ix = Instruction {
+                program_id,
+                accounts,
+                data: ix_data,
+            };
+
+            let tx = Transaction::new_signed_with_payer(
+                &[ix],
+                Some(&pubkey),
+                &[&keypair],
+                client.get_latest_blockhash().await?,
+            );
+
+            let signature = client.send_and_confirm_transaction(&tx).await?;
+            tracing::info!("Buy transaction signature: {:?}", signature);
 
             Ok(())
         })
@@ -191,12 +240,15 @@ impl Sellable for PumpFun {
     type Output = ();
     fn execute_sell(
         self,
-        amount: u64,
+        config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
         Box::pin(async move {
             let program_id = Pubkey::from_str(Protocol::PumpFun.into_str())?;
             let mut accounts = Vec::with_capacity(11);
-            let wallet = get_keypair_file()?.pubkey();
+            let keypair = get_keypair_file()?;
+            let pubkey = keypair.pubkey();
+            let client =
+                RpcClient::new_with_commitment(config.get_url(), CommitmentConfig::confirmed());
 
             accounts.push(AccountMeta::new_readonly(self.global.0, false));
             accounts.push(AccountMeta::new(
@@ -211,13 +263,13 @@ impl Sellable for PumpFun {
             accounts.push(AccountMeta::new(self.assc_bonding_curve, false));
             accounts.push(AccountMeta::new(
                 spl_associated_token_account::get_associated_token_address_with_program_id(
-                    &wallet,
+                    &pubkey,
                     &self.mint.0,
                     &spl_token_2022::id(),
                 ),
                 false,
             ));
-            accounts.push(AccountMeta::new(wallet, false));
+            accounts.push(AccountMeta::new(pubkey, false));
             accounts.push(AccountMeta::new_readonly(
                 solana_program::system_program::ID,
                 false,
@@ -229,6 +281,33 @@ impl Sellable for PumpFun {
             ));
             accounts.push(AccountMeta::new_readonly(self.event_authority, false));
             accounts.push(AccountMeta::new_readonly(program_id, false));
+
+            let args = SellArgs {
+                amount: 1,
+                max_sol_output: 1,
+            };
+
+            let ix_discriminator = get_discriminator("sell");
+            let serialized_args = args.try_to_vec()?;
+            let mut ix_data = Vec::with_capacity(256);
+            ix_data.extend_from_slice(&ix_discriminator);
+            ix_data.extend_from_slice(&serialized_args);
+
+            let ix = Instruction {
+                program_id,
+                accounts,
+                data: ix_data,
+            };
+
+            let tx = Transaction::new_signed_with_payer(
+                &[ix],
+                Some(&pubkey),
+                &[&keypair],
+                client.get_latest_blockhash().await?,
+            );
+
+            let signature = client.send_and_confirm_transaction(&tx).await?;
+            tracing::info!("Sell transaction signature: {:?}", signature);
 
             Ok(())
         })
