@@ -147,20 +147,20 @@ where
             loop {
                 match self.rx.recv() {
                     Ok(data) => {
-                        let _output = match T::get(data, self.config.clone()).await {
+                        let output = match T::get(data, self.config.clone()).await {
                             Ok(output) => output,
                             Err(e) => {
                                 tracing::error!("Error getting transaction: {}", e);
                                 continue;
                             }
                         };
-                        //match self.tx.send(output) {
-                        //    Ok(_) => continue,
-                        //    Err(e) => {
-                        //        tracing::error!("Error sending to processor: {}", e);
-                        //        continue;
-                        //    }
-                        //}
+                        match self.tx.send(output) {
+                            Ok(_) => continue,
+                            Err(e) => {
+                                tracing::error!("Error sending to processor: {}", e);
+                                continue;
+                            }
+                        }
                     }
                     Err(e) => {
                         tracing::error!("{}", e);

@@ -9,7 +9,10 @@ pub mod trade;
 pub mod types;
 pub mod worker;
 pub mod ws;
+pub mod protocols;
 
+
+pub use protocols::*;
 pub use client::*;
 pub use constants::*;
 pub use error::*;

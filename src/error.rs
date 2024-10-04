@@ -1,7 +1,4 @@
-use {
-    thiserror::Error,
-    solana_sdk::signature::Signature,
-};
+use {solana_sdk::signature::Signature, thiserror::Error};
 
 #[derive(Debug, Error)]
 pub enum SemtexError {
@@ -40,6 +37,9 @@ pub enum SemtexError {
 
     #[error("Solana client error: {0}")]
     SolanaClientError(#[from] solana_client::client_error::ClientError),
+
+    #[error("Solana program error: {0}")]
+    SolanaProgramError(#[from] solana_program::program_error::ProgramError),
 
     #[error("Pubkey parse error: {0}")]
     PubkeyParseError(#[from] solana_sdk::pubkey::ParsePubkeyError),

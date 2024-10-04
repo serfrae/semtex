@@ -1,0 +1,232 @@
+use {
+    super::*,
+    crate::{
+        config::{keypair::get_keypair_file, ClientConfig},
+        error::{Result, SemtexError},
+        types::Protocol,
+    },
+    anchor_lang::{prelude::*, AnchorDeserialize},
+    solana_client::nonblocking::rpc_client::RpcClient,
+    solana_sdk::{
+        commitment_config::CommitmentConfig,
+        instruction::AccountMeta,
+        pubkey::Pubkey,
+        signature::{Signature, Signer},
+    },
+    spl_token_2022::{extension::StateWithExtensions, state::Mint},
+    std::{future::Future, pin::Pin, str::FromStr},
+    tokio::time::{sleep, timeout, Duration},
+};
+
+#[derive(Debug)]
+pub struct PumpFun {
+    pub mint: (Pubkey, Option<Mint>),
+    pub bonding_curve: (Pubkey, Option<PumpFunBCAccount>),
+    pub assc_bonding_curve: Pubkey,
+    pub global: (Pubkey, Option<PumpFunGlobalAccount>),
+}
+
+impl GetAccounts for PumpFun {
+    fn get_accounts(accounts: &[String]) -> Result<PumpFun> {
+        Ok(Self {
+            mint: (
+                Pubkey::from_str(&accounts[Self::LOG_CREATE_MINT_IDX])?,
+                None,
+            ),
+            bonding_curve: (
+                Pubkey::from_str(&accounts[Self::LOG_CREATE_BONDING_CURVE_IDX])?,
+                None,
+            ),
+            assc_bonding_curve: Pubkey::from_str(
+                &accounts[Self::LOG_CREATE_ASSC_BONDING_CURVE_IDX],
+            )?,
+            global: (
+                Pubkey::from_str(&accounts[Self::LOG_CREATE_GLOBAL_IDX])?,
+                None,
+            ),
+        })
+    }
+}
+
+#[derive(Debug, AnchorDeserialize)]
+pub struct PumpFunGlobalAccount {
+    pub initialized: bool,
+    pub authority: Pubkey,
+    pub fee_recipient: Pubkey,
+    pub initial_virtual_token_reserves: u64,
+    pub initial_virtual_sol_reserves: u64,
+    pub initial_real_token_reserves: u64,
+    pub total_token_supply: u64,
+    pub fee_basis_points: u64,
+}
+
+#[derive(Debug, AnchorDeserialize)]
+pub struct PumpFunBCAccount {
+    pub virtual_token_reserves: u64,
+    pub virtual_sol_reserves: u64,
+    pub real_token_reserves: u64,
+    pub real_sol_reserves: u64,
+    pub token_total_supply: u64,
+    pub complete: bool,
+}
+
+impl PumpFun {
+    pub const LOG_CREATE_IX_IDX: usize = 3;
+    pub const LOG_CREATE_MINT_IDX: usize = 0;
+    pub const LOG_CREATE_BONDING_CURVE_IDX: usize = 2;
+    pub const LOG_CREATE_ASSC_BONDING_CURVE_IDX: usize = 3;
+    pub const LOG_CREATE_GLOBAL_IDX: usize = 4;
+    pub const BUY_IX_IDX: usize = 3;
+    pub const SELL_IX_IDX: usize = 4;
+
+    fn get_buy_price(&self, amount: u64) -> Option<u64> {
+        let product_of_reserves = self
+            .bonding_curve
+            .1
+            .as_ref()?
+            .virtual_sol_reserves
+            .checked_div(self.bonding_curve.1.as_ref()?.virtual_token_reserves)?;
+        let new_virtual_token_reserves = self
+            .bonding_curve
+            .1
+            .as_ref()?
+            .virtual_token_reserves
+            .checked_sub(amount)?;
+        let new_virtual_sol_reserves = product_of_reserves
+            .checked_div(new_virtual_token_reserves)?
+            .checked_add(1)?;
+        if new_virtual_sol_reserves > self.bonding_curve.1.as_ref()?.virtual_sol_reserves {
+            Some(
+                new_virtual_sol_reserves
+                    .checked_sub(self.bonding_curve.1.as_ref()?.virtual_sol_reserves)?,
+            )
+        } else {
+            None
+        }
+    }
+
+    fn apply_buy(&self, amount: u64) -> Option<(u64, u64)> {
+        let token_amount = if amount > self.bonding_curve.1.as_ref()?.real_token_reserves {
+            self.bonding_curve.1.as_ref()?.real_token_reserves
+        } else {
+            amount
+        };
+        let sol_amount = self.get_buy_price(token_amount)?;
+        Some((token_amount, sol_amount))
+    }
+
+    fn get_sell_price(&self, amount: u64) -> Option<u64> {
+        let sell_proportion = amount
+            .checked_mul(self.global.1.as_ref()?.initial_virtual_token_reserves)?
+            .checked_div(self.bonding_curve.1.as_ref()?.virtual_token_reserves)?;
+        let sol_received = self
+            .bonding_curve
+            .1
+            .as_ref()?
+            .virtual_sol_reserves
+            .checked_mul(sell_proportion)?
+            .checked_div(self.global.1.as_ref()?.initial_virtual_token_reserves)?;
+        Some(
+            if sol_received < self.bonding_curve.1.as_ref()?.real_sol_reserves {
+                sol_received
+            } else {
+                self.bonding_curve.1.as_ref()?.real_sol_reserves
+            },
+        )
+    }
+}
+
+impl Buyable for PumpFun {
+    type Output = Signature;
+    fn execute_buy(
+        &self,
+        amount: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<Signature>> + 'static + Send>> {
+        unimplemented!();
+    }
+}
+
+impl Sellable for PumpFun {
+    type Output = Signature;
+    fn execute_sell(
+        &self,
+        amount: u64,
+    ) -> Pin<Box<dyn Future<Output = Result<Signature>> + Send + 'static>> {
+        unimplemented!();
+    }
+}
+
+impl GetAccountDetails for PumpFun {
+    type Output = ();
+    fn get_account_details(
+        &mut self,
+        config: ClientConfig,
+    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let url = config.get_url();
+        let max_retries = 3;
+        let retry_delay = Duration::from_millis(500);
+        let total_timeout = Duration::from_secs(10);
+
+        Box::pin(async move {
+            let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
+            let accounts_future = async {
+                let mut retries = 0;
+                loop {
+                    match client
+                        .get_multiple_accounts_with_commitment(
+                            &[self.mint.0, self.global.0, self.bonding_curve.0],
+                            CommitmentConfig::confirmed(),
+                        )
+                        .await
+                    {
+                        Ok(infos) => return Ok(infos),
+                        Err(e) if retries < max_retries => {
+                            retries += 1;
+                            tracing::warn!(
+                                "Error getting transaction (attempt {}): {}. Retrying...",
+                                retries,
+                                e
+                            );
+                            sleep(retry_delay).await;
+                        }
+                        Err(e) => return Err(SemtexError::from(e)),
+                    }
+                }
+            };
+
+            let account_infos = match timeout(total_timeout, accounts_future).await {
+                Ok(ac_infos) => ac_infos,
+                Err(_) => Err(SemtexError::Timeout),
+            };
+
+            let details = account_infos?.value;
+
+            let Some(mint) = details[0]
+                .as_ref()
+                .map(|acc| StateWithExtensions::<Mint>::unpack(&acc.data))
+            else {
+                return Err(SemtexError::MissingAccount);
+            };
+
+            let Some(global) = details[1]
+                .as_ref()
+                .map(|acc| PumpFunGlobalAccount::try_from_slice(&acc.data[8..]))
+            else {
+                return Err(SemtexError::MissingAccount);
+            };
+
+            let Some(bonding_curve) = details[2]
+                .as_ref()
+                .map(|acc| PumpFunBCAccount::try_from_slice(&acc.data[8..]))
+            else {
+                return Err(SemtexError::MissingAccount);
+            };
+
+            self.mint.1 = Some(mint?.base);
+            self.global.1 = Some(global?);
+            self.bonding_curve.1 = Some(bonding_curve?);
+
+            Ok(())
+        })
+    }
+}

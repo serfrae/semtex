@@ -47,6 +47,7 @@ pub struct ClientConfig {
     pub rpc_url: String,
     pub api_key: String,
     pub target: Option<String>,
+    pub wallet: solana_sdk::pubkey::Pubkey,
 }
 
 impl ClientConfig {

@@ -3,18 +3,19 @@ use {
     crate::{
         config::ClientConfig,
         error::{Result, SemtexError},
+        protocols::GetAccountDetails,
         types::*,
     },
     solana_client::nonblocking::rpc_client::RpcClient,
     solana_rpc_client_api::config::RpcTransactionConfig,
-    solana_sdk::{commitment_config::CommitmentConfig, signature::Signature},
+    solana_sdk::{commitment_config::CommitmentConfig, pubkey::Pubkey, signature::Signature},
     solana_transaction_status::*,
     std::{future::Future, pin::Pin},
     tokio::time::{sleep, timeout, Duration},
 };
 
 impl Gettable for (Protocol, Signature) {
-    type Output = ();
+    type Output = (i64, Vec<Pubkey>);
     fn get(
         input: (Protocol, Signature),
         config: ClientConfig,
@@ -98,8 +99,9 @@ impl Gettable for (Protocol, Signature) {
                 }
             };
 
-            let details = accounts?.get_account_details(config.clone()).await?;
-            tracing::info!("{:?}", details);
+            accounts?.get_account_details(config.clone()).await?;
+
+            tracing::info!("{:?}", accounts);
 
             Ok(())
         })
