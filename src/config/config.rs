@@ -10,6 +10,13 @@ pub struct Config {
     pub bot: BotConfig,
     pub solana: SolanaConfig,
     pub wallets: WalletConfig,
+    pub trade: TradeConfig,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TradeConfig {
+    pub duration: i64,
+    pub trade_percent: u64,
 }
 
 #[derive(Debug, Deserialize)]

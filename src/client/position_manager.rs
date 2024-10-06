@@ -15,7 +15,6 @@ pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
     positions: Arc<RwLock<Vec<(i64, T)>>>,
     rx: crossbeam_channel::Receiver<(i64, T)>,
     position_duration: i64,
-    flag: Arc<RwLock<bool>>,
 }
 
 impl<T> PositionManager<T>
@@ -26,7 +25,6 @@ where
         config: ClientConfig,
         rx: crossbeam_channel::Receiver<(i64, T)>,
         duration: i64,
-        flag: Arc<RwLock<bool>>,
     ) -> Self {
         let positions: Arc<RwLock<Vec<(i64, T)>>> = Arc::new(RwLock::new(Vec::new()));
 
@@ -37,7 +35,6 @@ where
             positions,
             rx,
             position_duration: duration,
-            flag,
         }
     }
 
@@ -69,7 +66,6 @@ where
             let positions = Arc::clone(&self.positions);
             let position_duration = self.position_duration;
             let config = self.config.clone();
-            let flag = Arc::clone(&self.flag);
             async move {
                 loop {
                     let to_sell: Vec<_> = match positions.read() {
@@ -93,14 +89,6 @@ where
                     };
 
                     if !to_sell.is_empty() {
-                        match flag.write() {
-                            Ok(mut flag) => {
-                                *flag = false;
-                            }
-                            Err(e) => {
-                                tracing::error!("Error acquiring write lock: {}", e);
-                            }
-                        }
                         tracing::info!("Positions to sell: {:?}", to_sell);
                         match positions.write() {
                             Ok(mut positions) => {
@@ -117,14 +105,6 @@ where
                                         }
                                     });
                                 }
-                            }
-                            Err(e) => {
-                                tracing::error!("Error acquiring write lock: {}", e);
-                            }
-                        }
-                        match flag.write() {
-                            Ok(mut flag) => {
-                                *flag = true;
                             }
                             Err(e) => {
                                 tracing::error!("Error acquiring write lock: {}", e);

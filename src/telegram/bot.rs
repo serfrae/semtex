@@ -1,45 +1,60 @@
 use {
     super::{commands::Command, handlers::*},
-    crate::{config::BotConfig, error::Result},
+    crate::{
+        config::{BotConfig, ClientConfig},
+        error::Result,
+    },
     std::sync::{Arc, RwLock},
-    teloxide::{prelude::*, update_listeners::webhooks},
+    teloxide::{dptree::deps, prelude::*, update_listeners::webhooks},
     tracing::info,
 };
 
 pub struct TelegramBot {
     pub bot: Bot,
-    pub config: BotConfig,
+    pub bot_config: BotConfig,
+    pub client_config: ClientConfig,
     pub trade_flag: Arc<RwLock<bool>>,
 }
 
 impl TelegramBot {
-    pub fn new(config: BotConfig, trade_flag: Arc<RwLock<bool>>) -> Self {
+    pub fn new(
+        bot_config: BotConfig,
+        client_config: ClientConfig,
+        trade_flag: Arc<RwLock<bool>>,
+    ) -> Self {
         TelegramBot {
-            bot: Bot::new(config.telegram_token.clone()),
-            config,
+            bot: Bot::new(bot_config.telegram_token.clone()),
+            bot_config,
+            client_config,
             trade_flag,
         }
     }
 
     pub async fn run(self) -> Result<()> {
+        let flag = Arc::clone(&self.trade_flag);
+        let client_config = self.client_config.clone();
         let handler = dptree::entry()
             .branch(
                 Update::filter_message()
                     .filter_command::<Command>()
                     .endpoint({
-                        let flag = self.trade_flag.clone();
+                        let flag = Arc::clone(&flag);
                         move |bot: Bot, msg: Message, cmd: Command| {
-                            handle_command(bot, msg, cmd, flag)
+                            handle_command(
+                                bot,
+                                msg,
+                                cmd,
+                                Arc::clone(&flag),
+                                client_config.clone(),
+                            )
                         }
                     }),
             )
             .branch(Update::filter_callback_query().endpoint({
-                let flag = self.trade_flag.clone();
                 move |bot: Bot, q: CallbackQuery| {
-                    handle_callback(bot, q, flag)
+                    handle_callback(bot, q, Arc::clone(&flag), self.client_config.clone())
                 }
-            }
-            ));
+            }));
 
         let addr = ([0, 0, 0, 0], 8080).into();
 
@@ -47,7 +62,7 @@ impl TelegramBot {
             self.bot.clone(),
             webhooks::Options::new(
                 addr,
-                self.config
+                self.bot_config
                     .webhook_url
                     .parse()
                     .expect("Could not parse webhook url"),

@@ -1,19 +1,28 @@
 use {
     super::commands::Command,
-    crate::config::keypair::*,
-    solana_sdk::signature::Signer,
+    crate::config::{keypair::*, ClientConfig},
+    solana_client::{rpc_client::RpcClient, rpc_request::TokenAccountsFilter},
+    solana_sdk::{commitment_config::CommitmentConfig, pubkey::Pubkey, signature::Signer},
+    std::{
+        str::FromStr,
+        sync::{Arc, RwLock},
+    },
     teloxide::{
-        prelude::*,
         errors::ApiError,
+        prelude::*,
         types::{InlineKeyboardButton, InlineKeyboardMarkup, ParseMode},
         utils::command::BotCommands,
         RequestError,
     },
-    tracing::{info, error, debug},
-    std::sync::{Arc, RwLock},
+    tracing::{debug, error, info},
 };
 
-pub async fn handle_callback(bot: Bot, q: CallbackQuery, flag: Arc<RwLock<bool>>) -> ResponseResult<()> {
+pub async fn handle_callback(
+    bot: Bot,
+    q: CallbackQuery,
+    flag: Arc<RwLock<bool>>,
+    client_config: ClientConfig,
+) -> ResponseResult<()> {
     let chat_id = q
         .message
         .ok_or(teloxide::RequestError::Api(
@@ -24,7 +33,7 @@ pub async fn handle_callback(bot: Bot, q: CallbackQuery, flag: Arc<RwLock<bool>>
 
     if let Some(data) = q.data {
         if let Ok(cmd) = Command::from_str(data.as_str()) {
-            handler(&bot, &cmd, &chat_id, flag).await
+            handler(&bot, &cmd, &chat_id, flag, client_config).await
         } else {
             error!("An invalid callback query was submitted");
             Err(teloxide::RequestError::Api(
@@ -39,17 +48,29 @@ pub async fn handle_callback(bot: Bot, q: CallbackQuery, flag: Arc<RwLock<bool>>
     }
 }
 
-pub async fn handle_command(bot: Bot, msg: Message, cmd: Command, flag: Arc<RwLock<bool>>) -> ResponseResult<()> {
-    handler(&bot, &cmd, &msg.chat.id, flag).await
+pub async fn handle_command(
+    bot: Bot,
+    msg: Message,
+    cmd: Command,
+    flag: Arc<RwLock<bool>>,
+    client_config: ClientConfig,
+) -> ResponseResult<()> {
+    handler(&bot, &cmd, &msg.chat.id, flag, client_config).await
 }
 
-async fn handler(bot: &Bot, cmd: &Command, chat_id: &ChatId, flag: Arc<RwLock<bool>>) -> ResponseResult<()> {
+async fn handler(
+    bot: &Bot,
+    cmd: &Command,
+    chat_id: &ChatId,
+    flag: Arc<RwLock<bool>>,
+    client_config: ClientConfig,
+) -> ResponseResult<()> {
     match cmd {
         Command::Start => handle_start(bot, chat_id).await?,
-        Command::StartBot => handle_start_bot(bot, chat_id).await?,
-        Command::StopBot => handle_stop_bot(bot, chat_id).await?,
-        Command::Balances => handle_balances(bot, chat_id).await?,
-        Command::Positions => handle_positions(bot, chat_id).await?,
+        Command::StartBot => handle_start_bot(bot, chat_id, flag).await?,
+        Command::StopBot => handle_stop_bot(bot, chat_id, flag).await?,
+        Command::Balances => handle_balances(bot, chat_id, client_config).await?,
+        Command::Positions => handle_positions(bot, chat_id, client_config).await?,
         Command::EmergencySell => handle_emergency_sell(bot, chat_id).await?,
         Command::Lockdown => handle_lockdown(bot, chat_id).await?,
         Command::DisplaySecret => handle_secret(bot, chat_id).await?,
@@ -120,7 +141,8 @@ async fn handle_start(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
             .pubkey()
     };
 
-    bot.send_message(*chat_id, format!("Your semtex pubkey: {}", pubkey)).await?;
+    bot.send_message(*chat_id, format!("Your semtex pubkey: {}", pubkey))
+        .await?;
 
     bot.send_message(*chat_id, main_text())
         .parse_mode(ParseMode::Html)
@@ -129,8 +151,19 @@ async fn handle_start(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
     Ok(())
 }
 
-async fn handle_start_bot(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+async fn handle_start_bot(
+    bot: &Bot,
+    chat_id: &ChatId,
+    flag: Arc<RwLock<bool>>,
+) -> ResponseResult<()> {
     debug!("handle start bot");
+    match flag.write() {
+        Ok(mut f) => *f = true,
+        Err(e) => {
+            error!("Error writing to flag: {}", e);
+            return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
+        }
+    }
     bot.send_message(*chat_id, "Starting DEX Sniper...").await?;
     bot.send_message(
         *chat_id,
@@ -144,8 +177,19 @@ async fn handle_start_bot(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
     Ok(())
 }
 
-async fn handle_stop_bot(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+async fn handle_stop_bot(
+    bot: &Bot,
+    chat_id: &ChatId,
+    flag: Arc<RwLock<bool>>,
+) -> ResponseResult<()> {
     debug!("handle stop bot");
+    match flag.write() {
+        Ok(mut f) => *f = false,
+        Err(e) => {
+            error!("Error writing to flag: {}", e);
+            return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
+        }
+    }
     bot.send_message(*chat_id, "Stopping DEX Sniper...").await?;
     bot.send_message(*chat_id, "DEX Sniper successfully stopped.")
         .await?;
@@ -156,10 +200,25 @@ async fn handle_stop_bot(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
     Ok(())
 }
 
-async fn handle_balances(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+async fn handle_balances(
+    bot: &Bot,
+    chat_id: &ChatId,
+    client_config: ClientConfig,
+) -> ResponseResult<()> {
     debug!("handle balances");
     bot.send_message(*chat_id, "Retrieving balances...").await?;
-    bot.send_message(*chat_id, "PLACEHOLDER").await?;
+    let url = client_config.get_url();
+    let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
+
+    let pubkey = get_keypair_file()
+        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?
+        .pubkey();
+    let balance = client
+        .get_balance(&pubkey)
+        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
+    let ui_balance = solana_sdk::native_token::lamports_to_sol(balance);
+    bot.send_message(*chat_id, format!("Your balance: {}", ui_balance))
+        .await?;
     bot.send_message(*chat_id, main_text())
         .parse_mode(ParseMode::Html)
         .reply_markup(create_keyboard())
@@ -167,11 +226,39 @@ async fn handle_balances(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
     Ok(())
 }
 
-async fn handle_positions(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
+async fn handle_positions(
+    bot: &Bot,
+    chat_id: &ChatId,
+    client_config: ClientConfig,
+) -> ResponseResult<()> {
     debug!("handle positions");
     bot.send_message(*chat_id, "Retrieving positions...")
         .await?;
-    bot.send_message(*chat_id, "PLACEHOLDER").await?;
+    let url = client_config.get_url();
+    let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
+
+    let pubkey = get_keypair_file()
+        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?
+        .pubkey();
+
+    let token_accounts = client
+        .get_token_accounts_by_owner(&pubkey, TokenAccountsFilter::ProgramId(spl_token::id()))
+        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
+
+    for account in &token_accounts {
+        let balance = client
+            .get_token_account_balance(
+                &Pubkey::from_str(&account.pubkey)
+                    .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
+            )
+            .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
+        let ui_amount = balance.ui_amount.ok_or(RequestError::Api(ApiError::Unknown(
+            "Could not get UI amount".to_string(),
+        )))?;
+        bot.send_message(*chat_id, format!("Balance: {}", ui_amount))
+            .await?;
+    }
+
     bot.send_message(*chat_id, main_text())
         .parse_mode(ParseMode::Html)
         .reply_markup(create_keyboard())
