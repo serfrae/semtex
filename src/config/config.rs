@@ -1,4 +1,5 @@
 use {
+    super::utils::get_folder,
     crate::error::Result,
     serde::Deserialize,
     std::{fs::File, io::Read},
@@ -38,7 +39,8 @@ pub struct WalletConfig {
     pub wallet_b: String,
 }
 
-pub fn load_config(file_path: &str) -> Result<Config> {
+pub fn load_config() -> Result<Config> {
+    let file_path = get_folder()?.join("Config.toml");
     let mut file = File::open(file_path)?;
     let mut contents = String::new();
     let _ = file.read_to_string(&mut contents)?;

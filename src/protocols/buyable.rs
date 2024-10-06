@@ -1,6 +1,5 @@
 use {
     crate::{error::Result, config::ClientConfig},
-    solana_sdk::signature::Signature,
     std::{future::Future, pin::Pin},
 };
 

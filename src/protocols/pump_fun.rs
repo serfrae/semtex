@@ -163,7 +163,7 @@ impl Buyable for PumpFun {
         self,
         config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + 'static + Send>> {
-        tracing::info!("Executing buy for PumpFun");
+        tracing::info!("Executing buy for PumpFun: {}", &self.mint.0);
         Box::pin(async move {
             let client =
                 RpcClient::new_with_commitment(config.get_url(), CommitmentConfig::confirmed());

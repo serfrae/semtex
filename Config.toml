@@ -19,5 +19,5 @@ wallet_b = "frae7AtwagcebTnNNFaobGH2haFUGNpFniKELbuBi2z"
 
 
 [trade]
-duration = 10
+duration = 60
 trade_percent = 1

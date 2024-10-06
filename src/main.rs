@@ -25,8 +25,9 @@ async fn main() -> Result<()> {
     info!("Starting bot...");
 
     info!("Getting config...");
-    let config: Config = load_config("Config.toml")?;
-    let trade_flag = Arc::new(RwLock::new(true));
+    let config: Config = load_config()?;
+    let trade_flag = Arc::new(RwLock::new(false));
+    let busy_flag = Arc::new(RwLock::new(false));
     let trade_duration = config.trade.duration;
     let trade_percent = config.trade.trade_percent;
     let solana_config_clone = config.solana.clone();
@@ -46,13 +47,15 @@ async fn main() -> Result<()> {
 
     info!("Creating solana pubsub client...");
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
-    let mut proc_manager = ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5);
+    let mut proc_manager =
+        ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5, busy_flag.clone());
     let mut rpc_transaction_manager = RpcManager::<(Protocol, Signature)>::new(
         client_config.clone(),
         proc_rx,
         rpc_pool_tx,
         1,
         trade_flag.clone(),
+        busy_flag,
     );
     let position_manager =
         PositionManager::<Accounts>::new(client_config, rpc_pool_rx, trade_duration);

@@ -68,6 +68,9 @@ pub enum SemtexError {
     #[error("Instruction creation error")]
     InstructionCreationError,
 
+    #[error("RwLock error")]
+    RwLockError(String),
+
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;

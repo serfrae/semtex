@@ -2,11 +2,17 @@ use {
     super::Gettable,
     crate::{
         config::ClientConfig,
-        error::Result,
+        error::{Result, SemtexError},
         pool::ThreadPool,
         worker::{Worker, WorkerHandle, WorkerManager},
     },
-    std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, RwLock}},
+    std::{
+        collections::HashMap,
+        future::Future,
+        pin::Pin,
+        sync::{Arc, RwLock},
+    },
+    tokio::time::{sleep, Duration},
 };
 
 pub struct RpcManager<T>
@@ -21,6 +27,7 @@ where
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
     flag: Arc<RwLock<bool>>,
+    busy_flag: Arc<RwLock<bool>>,
 }
 
 impl<T> RpcManager<T>
@@ -34,6 +41,7 @@ where
         tx: crossbeam_channel::Sender<T::Output>,
         worker_threads: usize,
         flag: Arc<RwLock<bool>>,
+        busy_flag: Arc<RwLock<bool>>,
     ) -> Self {
         let pool = Arc::new(ThreadPool::new(worker_threads));
         let workers = HashMap::with_capacity(worker_threads);
@@ -45,6 +53,7 @@ where
             rx,
             tx,
             flag,
+            busy_flag,
         }
     }
 
@@ -84,6 +93,7 @@ where
                 self.tx.clone(),
                 self.pool.clone(),
                 self.flag.clone(),
+                self.busy_flag.clone(),
             );
             self.workers.insert(id, worker);
         })
@@ -124,7 +134,8 @@ where
     config: ClientConfig,
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
-    flag: Arc<RwLock<bool>>,
+    trade_flag: Arc<RwLock<bool>>,
+    busy_flag: Arc<RwLock<bool>>,
 }
 
 impl<T> RpcClient<T>
@@ -137,9 +148,32 @@ where
         rx: crossbeam_channel::Receiver<T>,
         tx: crossbeam_channel::Sender<T::Output>,
         pool: Arc<ThreadPool>,
-        flag: Arc<RwLock<bool>>,
+        trade_flag: Arc<RwLock<bool>>,
+        busy_flag: Arc<RwLock<bool>>,
     ) -> WorkerHandle {
-        WorkerHandle::new(Self { config, rx, tx, flag }, pool)
+        WorkerHandle::new(
+            Self {
+                config,
+                rx,
+                tx,
+                trade_flag,
+                busy_flag,
+            },
+            pool,
+        )
+    }
+
+    fn busy(&self, state: bool) -> Result<()> {
+        match self.busy_flag.write() {
+            Ok(mut flag) => {
+                *flag = state;
+                Ok(())
+            }
+            Err(e) => {
+                tracing::error!("Error writing busy flag: {}", e);
+                return Err(SemtexError::RwLockError(e.to_string()));
+            }
+        }
     }
 }
 
@@ -153,10 +187,10 @@ where
             loop {
                 match self.rx.recv() {
                     Ok(data) => {
-                        match self.flag.read() {
+                        match self.trade_flag.read() {
                             Ok(flag) => {
                                 if !*flag {
-                                    tracing::info!("Flag is false, skipping transaction...");
+                                    tracing::debug!("Flag is false, skipping transaction...");
                                     continue;
                                 }
                             }
@@ -165,13 +199,43 @@ where
                                 continue;
                             }
                         }
-                        let output = match T::get(data, self.config.clone()).await {
-                            Ok(output) => output,
+                        match self.busy_flag.read() {
+                            Ok(flag) => {
+                                if *flag {
+                                    tracing::debug!("Busy flag is true, skipping transaction...");
+                                    continue;
+                                }
+                            }
                             Err(e) => {
-                                tracing::error!("Error getting transaction: {}", e);
+                                tracing::error!("Error reading busy flag: {}", e);
+                                continue;
+                            }
+                        }
+
+                        tracing::info!("Setting busy flag to true...");
+                        while self.busy(true).is_err() {
+                            tracing::info!("Retrying bflag = true...");
+                            sleep(Duration::from_millis(100)).await;
+                        }
+
+                        let output = match T::get(data, self.config.clone()).await {
+                            Ok(output) => {
+                                tracing::debug!("Txn successful, setting busy flag to false...");
+                                while self.busy(false).is_err() {
+                                    tracing::debug!("Retrying bflag = true...");
+                                    sleep(Duration::from_millis(100)).await;
+                                }
+                                output
+                            }
+                            Err(e) => {
+                                tracing::error!("Error getting transaction: {}. Setting bflag = false", e);
+                                while self.busy(false).is_err() {
+                                    sleep(Duration::from_millis(100)).await;
+                                }
                                 continue;
                             }
                         };
+
                         match self.tx.send(output) {
                             Ok(_) => continue,
                             Err(e) => {
