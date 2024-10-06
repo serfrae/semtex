@@ -27,7 +27,7 @@ async fn main() -> Result<()> {
     info!("Getting config...");
     let config: Config = load_config()?;
     let trade_flag = Arc::new(RwLock::new(false));
-    let busy_flag = Arc::new(RwLock::new(false));
+    let busy_flag = Arc::new(RwLock::new(0u8));
     let trade_duration = config.trade.duration;
     let trade_percent = config.trade.trade_percent;
     let solana_config_clone = config.solana.clone();

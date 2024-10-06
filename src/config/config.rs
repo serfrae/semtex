@@ -40,8 +40,7 @@ pub struct WalletConfig {
 }
 
 pub fn load_config() -> Result<Config> {
-    let file_path = get_folder()?.join("Config.toml");
-    let mut file = File::open(file_path)?;
+    let mut file = File::open("Config.toml")?;
     let mut contents = String::new();
     let _ = file.read_to_string(&mut contents)?;
 

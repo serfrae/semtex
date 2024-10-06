@@ -165,14 +165,18 @@ impl Buyable for PumpFun {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + 'static + Send>> {
         tracing::info!("Executing buy for PumpFun: {}", &self.mint.0);
         Box::pin(async move {
-            let client =
-                RpcClient::new_with_commitment(config.get_url(), CommitmentConfig::confirmed());
+            let client = RpcClient::new_with_timeouts_and_commitment(
+                config.get_url(),
+                tokio::time::Duration::from_secs(20),
+                CommitmentConfig::confirmed(),
+                tokio::time::Duration::from_secs(20),
+            );
             let program_id = Pubkey::from_str(Protocol::PumpFun.into_str())?;
             let mut accounts = Vec::with_capacity(12);
             let keypair = get_keypair_file()?;
             let pubkey = keypair.pubkey();
             let balance = client.get_balance(&pubkey).await?;
-            let amount = balance.checked_div(10).ok_or(SemtexError::Overflow)?;
+            let amount = balance.checked_mul(2).ok_or(SemtexError::Overflow)?;
             let token_program = self.mint.2.ok_or(SemtexError::MissingAccount)?;
 
             let ata = spl_associated_token_account::get_associated_token_address_with_program_id(
@@ -225,6 +229,16 @@ impl Buyable for PumpFun {
                 max_sol_cost: max_cost,
             };
 
+            let budget_limit_ix =
+                solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
+                    150_000,
+                );
+
+            let budget_ix =
+                solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
+                    880_000,
+                );
+
             let ix_discriminator = get_discriminator("global", "buy");
             let mut ix_data = Vec::with_capacity(256);
             ix_data.extend_from_slice(&ix_discriminator);
@@ -237,7 +251,7 @@ impl Buyable for PumpFun {
             };
 
             let tx = Transaction::new_signed_with_payer(
-                &[create_ata_ix, buy_ix],
+                &[budget_limit_ix, budget_ix, create_ata_ix, buy_ix],
                 Some(&pubkey),
                 &[&keypair],
                 client.get_latest_blockhash().await?,
@@ -333,6 +347,15 @@ impl Sellable for PumpFun {
                 min_sol_output: 1,
             };
 
+            let budget_limit_ix =
+                solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
+                    150_000,
+                );
+            let budget_ix =
+                solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
+                    880_000,
+                );
+
             let ix_discriminator = get_discriminator("global", "sell");
             let mut ix_data = Vec::with_capacity(256);
             ix_data.extend_from_slice(&ix_discriminator);
@@ -351,7 +374,12 @@ impl Sellable for PumpFun {
                     let latest_blockhash = client.get_latest_blockhash().await?;
 
                     let tx = Transaction::new_signed_with_payer(
-                        &[ix.clone(), close_ata_ix.clone()],
+                        &[
+                            budget_limit_ix.clone(),
+                            budget_ix.clone(),
+                            ix.clone(),
+                            close_ata_ix.clone(),
+                        ],
                         Some(&pubkey),
                         &[&keypair],
                         latest_blockhash,

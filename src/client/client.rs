@@ -27,7 +27,7 @@ where
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
     flag: Arc<RwLock<bool>>,
-    busy_flag: Arc<RwLock<bool>>,
+    busy_flag: Arc<RwLock<u8>>,
 }
 
 impl<T> RpcManager<T>
@@ -41,7 +41,7 @@ where
         tx: crossbeam_channel::Sender<T::Output>,
         worker_threads: usize,
         flag: Arc<RwLock<bool>>,
-        busy_flag: Arc<RwLock<bool>>,
+        busy_flag: Arc<RwLock<u8>>,
     ) -> Self {
         let pool = Arc::new(ThreadPool::new(worker_threads));
         let workers = HashMap::with_capacity(worker_threads);
@@ -135,7 +135,7 @@ where
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
     trade_flag: Arc<RwLock<bool>>,
-    busy_flag: Arc<RwLock<bool>>,
+    busy_flag: Arc<RwLock<u8>>,
 }
 
 impl<T> RpcClient<T>
@@ -149,7 +149,7 @@ where
         tx: crossbeam_channel::Sender<T::Output>,
         pool: Arc<ThreadPool>,
         trade_flag: Arc<RwLock<bool>>,
-        busy_flag: Arc<RwLock<bool>>,
+        busy_flag: Arc<RwLock<u8>>,
     ) -> WorkerHandle {
         WorkerHandle::new(
             Self {
@@ -166,7 +166,11 @@ where
     fn busy(&self, state: bool) -> Result<()> {
         match self.busy_flag.write() {
             Ok(mut flag) => {
-                *flag = state;
+                if state {
+                    *flag += 1;
+                } else {
+                    *flag -= 1;
+                }
                 Ok(())
             }
             Err(e) => {
@@ -199,28 +203,17 @@ where
                                 continue;
                             }
                         }
-                        match self.busy_flag.read() {
-                            Ok(flag) => {
-                                if *flag {
-                                    tracing::debug!("Busy flag is true, skipping transaction...");
-                                    continue;
-                                }
-                            }
-                            Err(e) => {
-                                tracing::error!("Error reading busy flag: {}", e);
-                                continue;
-                            }
-                        }
 
-                        tracing::info!("Setting busy flag to true...");
+                        tracing::info!("Incrementing busy flag...");
                         while self.busy(true).is_err() {
-                            tracing::info!("Retrying bflag = true...");
+                            tracing::info!("Retrying increment bflag...");
                             sleep(Duration::from_millis(100)).await;
                         }
 
                         let output = match T::get(data, self.config.clone()).await {
                             Ok(output) => {
                                 tracing::debug!("Txn successful, setting busy flag to false...");
+                                tracing::info!("Decrementing busy flag...");
                                 while self.busy(false).is_err() {
                                     tracing::debug!("Retrying bflag = true...");
                                     sleep(Duration::from_millis(100)).await;
