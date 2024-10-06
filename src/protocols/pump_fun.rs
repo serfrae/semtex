@@ -244,6 +244,7 @@ impl Buyable for PumpFun {
             );
 
             let signature = client.send_and_confirm_transaction(&tx).await?;
+
             tracing::info!("Buy transaction signature: {:?}", signature);
 
             Ok(())
@@ -265,10 +266,11 @@ impl Sellable for PumpFun {
             let pubkey = keypair.pubkey();
             let client =
                 RpcClient::new_with_commitment(config.get_url(), CommitmentConfig::confirmed());
+            let token_program = self.mint.2.ok_or(SemtexError::MissingAccount)?;
             let ata = spl_associated_token_account::get_associated_token_address_with_program_id(
                 &pubkey,
                 &self.mint.0,
-                &spl_token::id(),
+                &token_program,
             );
             let balance = client.get_token_account_balance(&ata).await?;
 
@@ -289,13 +291,37 @@ impl Sellable for PumpFun {
                 solana_program::system_program::ID,
                 false,
             ));
-            accounts.push(AccountMeta::new_readonly(spl_token::id(), false));
             accounts.push(AccountMeta::new_readonly(
-                solana_program::sysvar::rent::ID,
+                spl_associated_token_account::ID,
                 false,
             ));
+            accounts.push(AccountMeta::new_readonly(token_program, false));
             accounts.push(AccountMeta::new_readonly(self.event_authority, false));
             accounts.push(AccountMeta::new_readonly(program_id, false));
+
+            let close_ata_ix = {
+                if &token_program == &spl_token::id() {
+                    spl_token::instruction::close_account(
+                        &token_program,
+                        &ata,
+                        &pubkey,
+                        &pubkey,
+                        &[&pubkey],
+                    )
+                    .map_err(|_| SemtexError::InstructionCreationError)?
+                } else if &token_program == &spl_token_2022::id() {
+                    spl_token_2022::instruction::close_account(
+                        &token_program,
+                        &ata,
+                        &pubkey,
+                        &pubkey,
+                        &[&pubkey],
+                    )
+                    .map_err(|_| SemtexError::InstructionCreationError)?
+                } else {
+                    return Err(SemtexError::TokenProgramError);
+                }
+            };
 
             let amount = spl_token::ui_amount_to_amount(
                 balance.ui_amount.ok_or(SemtexError::MissingAccount)?,
@@ -304,7 +330,7 @@ impl Sellable for PumpFun {
 
             let args = SellArgs {
                 amount,
-                min_sol_output: 0,
+                min_sol_output: 1,
             };
 
             let ix_discriminator = get_discriminator("global", "sell");
@@ -318,14 +344,37 @@ impl Sellable for PumpFun {
                 data: ix_data,
             };
 
-            let tx = Transaction::new_signed_with_payer(
-                &[ix],
-                Some(&pubkey),
-                &[&keypair],
-                client.get_latest_blockhash().await?,
-            );
+            let max_retries = 12;
+            let sig_future = async {
+                let mut retries = 0;
+                loop {
+                    let latest_blockhash = client.get_latest_blockhash().await?;
 
-            let signature = client.send_and_confirm_transaction(&tx).await?;
+                    let tx = Transaction::new_signed_with_payer(
+                        &[ix.clone(), close_ata_ix.clone()],
+                        Some(&pubkey),
+                        &[&keypair],
+                        latest_blockhash,
+                    );
+                    tracing::info!("Sending sell instruction for: {:?}", tx);
+                    match client.send_and_confirm_transaction(&tx).await {
+                        Ok(sig) => return Ok(sig),
+                        Err(e) if retries < max_retries => {
+                            retries += 1;
+                            tracing::warn!(
+                                "Error sending transaction (attempt {}): {}. Retrying...",
+                                retries,
+                                e
+                            );
+                            sleep(Duration::from_millis(500)).await;
+                        }
+                        Err(e) => return Err(SemtexError::from(e)),
+                    }
+                }
+            };
+
+            let signature = sig_future.await?;
+
             tracing::info!("Sell transaction signature: {:?}", signature);
 
             Ok(())

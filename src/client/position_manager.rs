@@ -15,6 +15,7 @@ pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
     positions: Arc<RwLock<Vec<(i64, T)>>>,
     rx: crossbeam_channel::Receiver<(i64, T)>,
     position_duration: i64,
+    flag: Arc<RwLock<bool>>,
 }
 
 impl<T> PositionManager<T>
@@ -25,9 +26,9 @@ where
         config: ClientConfig,
         rx: crossbeam_channel::Receiver<(i64, T)>,
         duration: i64,
+        flag: Arc<RwLock<bool>>,
     ) -> Self {
         let positions: Arc<RwLock<Vec<(i64, T)>>> = Arc::new(RwLock::new(Vec::new()));
-        tracing::info!("Creating position manager...");
 
         Self {
             config,
@@ -36,6 +37,7 @@ where
             positions,
             rx,
             position_duration: duration,
+            flag,
         }
     }
 
@@ -46,11 +48,9 @@ where
 
         self.recv_handle = Some(tokio::spawn(async move {
             loop {
-                tracing::info!("Waiting for position...");
                 match rx.recv() {
                     Ok(data) => match positions.write() {
                         Ok(mut positions) => {
-                            tracing::info!("Received position");
                             positions.push(data);
                         }
                         Err(e) => {
@@ -59,7 +59,7 @@ where
                     },
                     Err(e) => {
                         tracing::error!("Error getting position: {}", e);
-                        //tokio::task::yield_now().await;
+                        tokio::task::yield_now().await;
                     }
                 }
             }
@@ -69,6 +69,7 @@ where
             let positions = Arc::clone(&self.positions);
             let position_duration = self.position_duration;
             let config = self.config.clone();
+            let flag = Arc::clone(&self.flag);
             async move {
                 loop {
                     let to_sell: Vec<_> = match positions.read() {
@@ -77,7 +78,7 @@ where
                             .enumerate()
                             .filter_map(|(i, (execution_timestamp, _accounts))| {
                                 if (execution_timestamp + position_duration)
-                                    > chrono::Utc::now().timestamp()
+                                    < chrono::Utc::now().timestamp()
                                 {
                                     Some(i)
                                 } else {
@@ -92,16 +93,38 @@ where
                     };
 
                     if !to_sell.is_empty() {
-                        tracing::info!("Positions to sell");
+                        match flag.write() {
+                            Ok(mut flag) => {
+                                *flag = false;
+                            }
+                            Err(e) => {
+                                tracing::error!("Error acquiring write lock: {}", e);
+                            }
+                        }
+                        tracing::info!("Positions to sell: {:?}", to_sell);
                         match positions.write() {
                             Ok(mut positions) => {
+                                tracing::info!("Acquired write lock");
                                 for i in to_sell.iter().rev() {
+                                    tracing::info!("Selling position: {}", i);
                                     let (_, accounts) = positions.remove(*i);
                                     let config = config.clone();
                                     tokio::spawn(async move {
-                                        let _ = accounts.execute_sell(config).await;
+                                        tracing::info!("Thread spawned to execute sell...");
+                                        let res = accounts.execute_sell(config).await;
+                                        if let Err(e) = res {
+                                            tracing::error!("Error executing sell: {}", e);
+                                        }
                                     });
                                 }
+                            }
+                            Err(e) => {
+                                tracing::error!("Error acquiring write lock: {}", e);
+                            }
+                        }
+                        match flag.write() {
+                            Ok(mut flag) => {
+                                *flag = true;
                             }
                             Err(e) => {
                                 tracing::error!("Error acquiring write lock: {}", e);

@@ -12,6 +12,7 @@ use {
     solana_client::pubsub_client::LogsSubscription,
     solana_rpc_client_api::response::{Response, RpcLogsResponse},
     solana_sdk::signature::Signature,
+    std::sync::{Arc, RwLock},
     tracing::{info, span, Level},
 };
 
@@ -36,6 +37,7 @@ async fn main() -> Result<()> {
 
     info!("Creating teloxide bot...");
     let telegram_bot = TelegramBot::new(config.bot);
+    let flag = Arc::new(RwLock::new(true));
 
     let (ws_tx, ws_rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
     let (proc_tx, proc_rx) = crossbeam_channel::unbounded::<(Protocol, Signature)>();
@@ -45,8 +47,8 @@ async fn main() -> Result<()> {
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
     let mut proc_manager = ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5);
     let mut rpc_transaction_manager =
-        RpcManager::<(Protocol, Signature)>::new(client_config.clone(), proc_rx, rpc_pool_tx, 1);
-    let position_manager = PositionManager::<Accounts>::new(client_config, rpc_pool_rx, 0);
+        RpcManager::<(Protocol, Signature)>::new(client_config.clone(), proc_rx, rpc_pool_tx, 1, flag.clone());
+    let position_manager = PositionManager::<Accounts>::new(client_config, rpc_pool_rx, 20, flag);
 
     info!("Running data retrieval...");
     let _ws_handle = tokio::spawn(async move { ws_manager.run().await });

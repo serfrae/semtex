@@ -10,9 +10,10 @@ use {
         RequestError,
     },
     tracing::{info, error, debug},
+    std::sync::{Arc, RwLock},
 };
 
-pub async fn handle_callback(bot: Bot, q: CallbackQuery) -> ResponseResult<()> {
+pub async fn handle_callback(bot: Bot, q: CallbackQuery, flag: Arc<RwLock<bool>>) -> ResponseResult<()> {
     let chat_id = q
         .message
         .ok_or(teloxide::RequestError::Api(
@@ -23,7 +24,7 @@ pub async fn handle_callback(bot: Bot, q: CallbackQuery) -> ResponseResult<()> {
 
     if let Some(data) = q.data {
         if let Ok(cmd) = Command::from_str(data.as_str()) {
-            handler(&bot, &cmd, &chat_id).await
+            handler(&bot, &cmd, &chat_id, flag).await
         } else {
             error!("An invalid callback query was submitted");
             Err(teloxide::RequestError::Api(
@@ -38,11 +39,11 @@ pub async fn handle_callback(bot: Bot, q: CallbackQuery) -> ResponseResult<()> {
     }
 }
 
-pub async fn handle_command(bot: Bot, msg: Message, cmd: Command) -> ResponseResult<()> {
-    handler(&bot, &cmd, &msg.chat.id).await
+pub async fn handle_command(bot: Bot, msg: Message, cmd: Command, flag: Arc<RwLock<bool>>) -> ResponseResult<()> {
+    handler(&bot, &cmd, &msg.chat.id, flag).await
 }
 
-async fn handler(bot: &Bot, cmd: &Command, chat_id: &ChatId) -> ResponseResult<()> {
+async fn handler(bot: &Bot, cmd: &Command, chat_id: &ChatId, flag: Arc<RwLock<bool>>) -> ResponseResult<()> {
     match cmd {
         Command::Start => handle_start(bot, chat_id).await?,
         Command::StartBot => handle_start_bot(bot, chat_id).await?,

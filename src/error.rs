@@ -61,6 +61,13 @@ pub enum SemtexError {
 
     #[error("Overflow")]
     Overflow,
+
+    #[error("Token program error")]
+    TokenProgramError,
+
+    #[error("Instruction creation error")]
+    InstructionCreationError,
+
 }
 
 pub type Result<T> = std::result::Result<T, SemtexError>;
