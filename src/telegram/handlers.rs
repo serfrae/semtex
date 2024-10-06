@@ -252,11 +252,16 @@ async fn handle_positions(
                     .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
             )
             .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-        let ui_amount = balance.ui_amount.ok_or(RequestError::Api(ApiError::Unknown(
-            "Could not get UI amount".to_string(),
-        )))?;
-        bot.send_message(*chat_id, format!("Balance: {}", ui_amount))
-            .await?;
+        let ui_amount = balance
+            .ui_amount
+            .ok_or(RequestError::Api(ApiError::Unknown(
+                "Could not get UI amount".to_string(),
+            )))?;
+        bot.send_message(
+            *chat_id,
+            format!("Account: {}\nBalance: {}", account.pubkey, ui_amount),
+        )
+        .await?;
     }
 
     bot.send_message(*chat_id, main_text())

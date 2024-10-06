@@ -92,16 +92,16 @@ where
                         tracing::info!("Positions to sell: {:?}", to_sell);
                         match positions.write() {
                             Ok(mut positions) => {
-                                tracing::info!("Acquired write lock");
+                                tracing::debug!("Acquired write lock");
                                 for i in to_sell.iter().rev() {
                                     tracing::info!("Selling position: {}", i);
                                     let (_, accounts) = positions.remove(*i);
                                     let config = config.clone();
                                     tokio::spawn(async move {
-                                        tracing::info!("Thread spawned to execute sell...");
+                                        tracing::debug!("Thread spawned to execute sell...");
                                         let res = accounts.execute_sell(config).await;
                                         if let Err(e) = res {
-                                            tracing::error!("Error executing sell: {}", e);
+                                            tracing::debug!("Error executing sell: {}", e);
                                         }
                                     });
                                 }

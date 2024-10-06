@@ -259,7 +259,7 @@ impl Sellable for PumpFun {
         config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
         Box::pin(async move {
-            tracing::info!("Executing sell for PumpFun");
+            tracing::info!("Executing sell for: {}", &self.mint.0);
             let program_id = Pubkey::from_str(Protocol::PumpFun.into_str())?;
             let mut accounts = Vec::with_capacity(11);
             let keypair = get_keypair_file()?;
@@ -356,7 +356,6 @@ impl Sellable for PumpFun {
                         &[&keypair],
                         latest_blockhash,
                     );
-                    tracing::info!("Sending sell instruction for: {:?}", tx);
                     match client.send_and_confirm_transaction(&tx).await {
                         Ok(sig) => return Ok(sig),
                         Err(e) if retries < max_retries => {
