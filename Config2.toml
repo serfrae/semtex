@@ -1,0 +1,23 @@
+[bot]
+webhook_url = "https://dc74-2a02-c7c-5a68-a00-2588-632b-1dcf-c7fe.ngrok-free.app"
+telegram_token = "7990614585:AAHoaKNkjPAomeX4Ksth6Wj7aIfjwm-o748"
+
+[solana]
+rpc_url = "mainnet.helius-rpc.com"
+api_key = "ad9fe8e1-e11e-40ed-88aa-b53f9d1fbe35"
+dex_keys = [
+    "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P", # Pump.fun
+#    "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8", # Raydium V4
+#    "MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG", # Moonshot
+#    "FLUXubRmkEi2q6K3Y9kBPg9248ggaZVsoSFhtJHSrm1X", # Fluxbeam
+#    "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6Xy8X5EQVn5UaB", # Meteora
+]
+
+[wallets]
+wallet_a = "frae7AtwagcebTnNNFaobGH2haFUGNpFniKELbuBi2z"
+wallet_b = "frae7AtwagcebTnNNFaobGH2haFUGNpFniKELbuBi2z"
+
+
+[trade]
+duration = 120
+trade_percent = 1

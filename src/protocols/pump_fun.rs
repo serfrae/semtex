@@ -229,15 +229,15 @@ impl Buyable for PumpFun {
                 max_sol_cost: max_cost,
             };
 
-            let budget_limit_ix =
-                solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
-                    150_000,
-                );
+            //let budget_limit_ix =
+            //    solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
+            //        150_000,
+            //    );
 
-            let budget_ix =
-                solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
-                    880_000,
-                );
+            //let budget_ix =
+            //    solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
+            //        880_000,
+            //    );
 
             let ix_discriminator = get_discriminator("global", "buy");
             let mut ix_data = Vec::with_capacity(256);
@@ -251,7 +251,7 @@ impl Buyable for PumpFun {
             };
 
             let tx = Transaction::new_signed_with_payer(
-                &[budget_limit_ix, budget_ix, create_ata_ix, buy_ix],
+                &[create_ata_ix, buy_ix],
                 Some(&pubkey),
                 &[&keypair],
                 client.get_latest_blockhash().await?,
@@ -347,14 +347,14 @@ impl Sellable for PumpFun {
                 min_sol_output: 1,
             };
 
-            let budget_limit_ix =
-                solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
-                    150_000,
-                );
-            let budget_ix =
-                solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
-                    880_000,
-                );
+            //let budget_limit_ix =
+            //    solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
+            //        150_000,
+            //    );
+            //let budget_ix =
+            //    solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
+            //        880_000,
+            //    );
 
             let ix_discriminator = get_discriminator("global", "sell");
             let mut ix_data = Vec::with_capacity(256);
@@ -375,8 +375,6 @@ impl Sellable for PumpFun {
 
                     let tx = Transaction::new_signed_with_payer(
                         &[
-                            budget_limit_ix.clone(),
-                            budget_ix.clone(),
                             ix.clone(),
                             close_ata_ix.clone(),
                         ],
