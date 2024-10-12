@@ -64,11 +64,11 @@ impl Protocol {
         }
     }
 
-    pub fn get_accounts(&self, accounts: &[String]) -> Result<Accounts> {
+    pub fn get_accounts(&self, accounts: &[String]) -> Result<ProtocolAccounts> {
         Ok(match self {
             Self::Raydium => unimplemented!(),
             Self::Moonshot => unimplemented!(), //Accounts::Moonshot(MoonshotAccounts::get_accounts(accounts)?),
-            Self::PumpFun => Accounts::PumpFun(PumpFun::get_accounts(accounts)?),
+            Self::PumpFun => ProtocolAccounts::PumpFun(PumpFun::get_accounts(accounts)?),
             Self::Fluxbeam => unimplemented!(), //Accounts::Fluxbeam(FluxbeamAccounts::get_accounts(accounts)?),
             Self::Meteora => unimplemented!(),
         })
@@ -92,7 +92,7 @@ impl Protocol {
 }
 
 #[derive(Clone, Debug)]
-pub enum Accounts {
+pub enum ProtocolAccounts {
     PumpFun(PumpFun),
     //Moonshot(MoonshotAccounts),
     //Fluxbeam(FluxbeamAccounts),
@@ -100,7 +100,7 @@ pub enum Accounts {
     //Raydium(RaydiumAccounts),
 }
 
-impl GetAccountDetails for Accounts {
+impl GetAccountDetails for ProtocolAccounts {
     type Output = ();
     fn get_account_details(
         &mut self,
@@ -118,7 +118,7 @@ impl GetAccountDetails for Accounts {
     }
 }
 
-impl Buyable for Accounts {
+impl Buyable for ProtocolAccounts {
     type Output = ();
     fn execute_buy(self, config: ClientConfig) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
         Box::pin(async move {
@@ -133,7 +133,7 @@ impl Buyable for Accounts {
     }
 }
 
-impl Sellable for Accounts {
+impl Sellable for ProtocolAccounts {
     type Output = ();
     fn execute_sell(self, config: ClientConfig) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
         Box::pin(async move {
@@ -145,5 +145,17 @@ impl Sellable for Accounts {
                 //Self::Raydium(accounts) => Box::pin(accounts.get_account_details(config)),
             })
         })
+    }
+}
+
+impl GetDetails for ProtocolAccounts {
+    fn get_details(&self) {
+        match self {
+            Self::PumpFun(accounts) => accounts.get_details(),
+            //Self::Moonshot(accounts) => accounts.get_details(),
+            //Self::Fluxbeam(accounts) => accounts.get_details(),
+            //Self::Meteora(accounts) => accounts.get_details(),
+            //Self::Raydium(accounts) => accounts.get_details(),
+        }
     }
 }

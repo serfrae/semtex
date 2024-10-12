@@ -1,5 +1,5 @@
 [bot]
-webhook_url = "https://d3c7-212-225-225-60.ngrok-free.app"
+webhook_url = "https://e755-212-225-225-60.ngrok-free.app"
 telegram_token = "7228127139:AAFq2tVqJbJtcKAGwv0CQfN-6AzGUDVtaYc"
 
 [solana]
@@ -19,5 +19,5 @@ wallet_b = "frae7AtwagcebTnNNFaobGH2haFUGNpFniKELbuBi2z"
 
 
 [trade]
-duration = 120
+duration = 80
 trade_percent = 1

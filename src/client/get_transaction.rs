@@ -15,7 +15,7 @@ use {
 };
 
 impl Gettable for (Protocol, Signature) {
-    type Output = (i64, Accounts);
+    type Output = (i64, ProtocolAccounts);
     fn get(
         input: (Protocol, Signature),
         config: ClientConfig,
@@ -75,26 +75,18 @@ impl Gettable for (Protocol, Signature) {
                                 UiParsedInstruction::PartiallyDecoded(ui_partially_decoded_ix) => {
                                     protocol.get_accounts(&ui_partially_decoded_ix.accounts)
                                 }
-                                UiParsedInstruction::Parsed(parsed_ix) => {
-                                    tracing::warn!("UiParsedInstruction::Parsed");
-                                    tracing::warn!("{:?}", parsed_ix);
-                                    tracing::warn!("{:?}", parsed_ix.parsed);
-                                    return Err(SemtexError::UnhandledType);
-                                }
+                                _ => return Err(SemtexError::UnhandledType),
                             },
                             _ => {
-                                tracing::warn!("UiInstruction::Compiled");
                                 return Err(SemtexError::UnhandledType);
                             }
                         }
                     }
                     _ => {
-                        tracing::warn!("UiMessage::Raw");
                         return Err(SemtexError::UnhandledType);
                     }
                 },
                 _ => {
-                    tracing::warn!("EncodedTransaction::NotJson");
                     return Err(SemtexError::UnhandledType);
                 }
             };

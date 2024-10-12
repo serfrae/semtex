@@ -1,11 +1,14 @@
 use {
-    crate::{config::ClientConfig, error::Result, sellable::Sellable},
+    crate::{config::ClientConfig, error::Result, sellable::Sellable, worker::Worker},
     std::{
         future::Future,
         pin::Pin,
-        sync::{Arc, RwLock},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, RwLock,
+        },
     },
-    tokio::task::JoinHandle,
+    tokio::{sync::mpsc, task::JoinHandle},
 };
 
 pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
@@ -15,6 +18,7 @@ pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
     positions: Arc<RwLock<Vec<(i64, T)>>>,
     rx: crossbeam_channel::Receiver<(i64, T)>,
     position_duration: i64,
+    shutdown_signal: Arc<AtomicBool>,
 }
 
 impl<T> PositionManager<T>
@@ -27,6 +31,7 @@ where
         duration: i64,
     ) -> Self {
         let positions: Arc<RwLock<Vec<(i64, T)>>> = Arc::new(RwLock::new(Vec::new()));
+        let shutdown_signal = Arc::new(AtomicBool::new(false));
 
         Self {
             config,
@@ -35,6 +40,7 @@ where
             positions,
             rx,
             position_duration: duration,
+            shutdown_signal,
         }
     }
 
@@ -42,9 +48,11 @@ where
         tracing::info!("Running position manager...");
         let positions = Arc::clone(&self.positions);
         let rx = self.rx.clone();
+        let recv_signal = Arc::clone(&self.shutdown_signal);
+        let read_signal = Arc::clone(&self.shutdown_signal);
 
         self.recv_handle = Some(tokio::spawn(async move {
-            loop {
+            while !recv_signal.load(Ordering::SeqCst) {
                 match rx.recv() {
                     Ok(data) => match positions.write() {
                         Ok(mut positions) => {
@@ -67,7 +75,7 @@ where
             let position_duration = self.position_duration;
             let config = self.config.clone();
             async move {
-                loop {
+                while !read_signal.load(Ordering::SeqCst) {
                     let to_sell: Vec<_> = match positions.read() {
                         Ok(positions) => positions
                             .iter()
@@ -123,19 +131,38 @@ where
         });
 
         let _ = tokio::try_join!(ctrl_c);
+        self.shutdown_signal.store(true, Ordering::SeqCst);
         self.stop().await?;
 
         Ok(())
     }
 
-    fn stop(&mut self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async {
+    fn stop(mut self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+        Box::pin(async move {
+            if let Some(handle) = self.read_handle.take() {
+                handle.abort();
+            }
+
             if let Some(handle) = self.recv_handle.take() {
                 handle.abort();
             }
 
-            if let Some(handle) = self.read_handle.take() {
-                handle.abort();
+            match self.positions.write() {
+                Ok(mut positions) => {
+                    for (_, account) in positions.drain(..) {
+                        let config = self.config.clone();
+                        tokio::spawn(async move {
+                            let res = account.execute_sell(config).await;
+                            if let Err(e) = res {
+                                tracing::error!("Error executing sell: {}", e);
+                            }
+                        });
+                    }
+                    positions.clear();
+                }
+                Err(e) => {
+                    tracing::error!("Error acquiring write lock: {}", e);
+                }
             }
 
             Ok(())

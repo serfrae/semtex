@@ -374,10 +374,7 @@ impl Sellable for PumpFun {
                     let latest_blockhash = client.get_latest_blockhash().await?;
 
                     let tx = Transaction::new_signed_with_payer(
-                        &[
-                            ix.clone(),
-                            close_ata_ix.clone(),
-                        ],
+                        &[ix.clone(), close_ata_ix.clone()],
                         Some(&pubkey),
                         &[&keypair],
                         latest_blockhash,
@@ -485,5 +482,15 @@ impl GetAccountDetails for PumpFun {
 
             Ok(())
         })
+    }
+}
+
+impl GetDetails for PumpFun {
+    fn get_details(&self) {
+        tracing::info!("{}", format!(
+            "Protocol: PumpFun\n 
+            Mint: {}",
+            self.mint.0,
+        ));
     }
 }

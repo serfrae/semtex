@@ -156,7 +156,7 @@ where
                     Ok(data) => {
                         match self.busy_flag.read() {
                             Ok(flag) => {
-                                if *flag >= 1 {
+                                if *flag >= 2 {
                                     continue;
                                 }
                             }

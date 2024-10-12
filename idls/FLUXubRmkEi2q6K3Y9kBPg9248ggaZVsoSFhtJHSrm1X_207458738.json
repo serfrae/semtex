@@ -1,4 +1,8 @@
 {"version":"0.1.0","name":"fluxbeam",
+Failed to connect to a Wayland server: No such file or directory
+Note: WAYLAND_DISPLAY is unset (falling back to wayland-0)
+Note: XDG_RUNTIME_DIR is set to /run/user/1000
+Please check whether /run/user/1000/wayland-0 socket exists and is accessible.
     "accounts":[
         {"name":"Uninitialized",
             "type":

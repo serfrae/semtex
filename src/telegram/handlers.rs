@@ -362,10 +362,18 @@ async fn handle_lockdown(
 
 async fn handle_secret(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
     debug!("handle secret");
+    let keypair_path = crate::config::get_folder()
+        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?
+        .join("semtex.json");
     let secret = get_keypair_file()
         .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?
         .secret()
         .to_bytes();
+    bot.send_message(
+        *chat_id,
+        format!("Your keypair path: {}", keypair_path.display()),
+    )
+    .await?;
     bot.send_message(
         *chat_id,
         format!("Your secret key: {}", bs58::encode(secret).into_string()),

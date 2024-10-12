@@ -6,7 +6,7 @@ use {
         position_manager::PositionManager,
         processor::ProcessingManager,
         telegram::TelegramBot,
-        types::{Accounts, Protocol},
+        types::{ProtocolAccounts, Protocol},
         ws::WsManager,
     },
     solana_client::pubsub_client::LogsSubscription,
@@ -43,7 +43,7 @@ async fn main() -> Result<()> {
 
     let (ws_tx, ws_rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
     let (proc_tx, proc_rx) = crossbeam_channel::unbounded::<(Protocol, Signature)>();
-    let (rpc_pool_tx, rpc_pool_rx) = crossbeam_channel::unbounded::<(i64, Accounts)>();
+    let (rpc_pool_tx, rpc_pool_rx) = crossbeam_channel::unbounded::<(i64, ProtocolAccounts)>();
 
     info!("Creating solana pubsub client...");
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
@@ -53,12 +53,12 @@ async fn main() -> Result<()> {
         client_config.clone(),
         proc_rx,
         rpc_pool_tx,
-        1,
+        2,
         trade_flag.clone(),
         busy_flag,
     );
     let position_manager =
-        PositionManager::<Accounts>::new(client_config, rpc_pool_rx, trade_duration);
+        PositionManager::<ProtocolAccounts>::new(client_config, rpc_pool_rx, trade_duration);
 
     info!("Running data retrieval...");
     let _ws_handle = tokio::spawn(async move { ws_manager.run().await });
