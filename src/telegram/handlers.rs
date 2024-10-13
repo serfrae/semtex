@@ -221,6 +221,7 @@ async fn handle_stop_bot(
     buy_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionManagerFlag>,
 ) -> ResponseResult<()> {
+    tracing::info!("handle stop bot");
     pos_tx.send(PositionManagerFlag::Stop).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
@@ -242,7 +243,7 @@ async fn handle_stop_buys(
     chat_id: &ChatId,
     buy_flag: Arc<AtomicBool>,
 ) -> ResponseResult<()> {
-    debug!("handle stop bot");
+    tracing::info!("handle stop bot");
     buy_flag.store(false, Ordering::SeqCst);
     tracing::info!("Stopping sniper...");
     bot.send_message(*chat_id, "Stopping DEX Sniper...").await?;
@@ -279,7 +280,7 @@ async fn handle_resume_buys(
     chat_id: &ChatId,
     buy_flag: Arc<AtomicBool>,
 ) -> ResponseResult<()> {
-    debug!("handle resume buy");
+    tracing::info!("handle resume buy");
     buy_flag.store(true, Ordering::SeqCst);
     bot.send_message(*chat_id, "Resuming buys...").await?;
     bot.send_message(*chat_id, main_text())
@@ -295,7 +296,7 @@ async fn handle_resume_sells(
     chat_id: &ChatId,
     pos_tx: Sender<PositionManagerFlag>,
 ) -> ResponseResult<()> {
-    debug!("handle resume sell");
+    tracing::info!("handle resume sell");
     pos_tx.send(PositionManagerFlag::Run).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))

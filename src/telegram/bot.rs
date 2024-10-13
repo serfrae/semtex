@@ -5,7 +5,7 @@ use {
         error::Result,
         positions::PositionManagerFlag,
     },
-    std::sync::{atomic::AtomicBool, Arc, RwLock},
+    std::sync::{atomic::AtomicBool, Arc},
     teloxide::{prelude::*, update_listeners::webhooks},
     tokio::sync::mpsc::Sender,
     tracing::info,

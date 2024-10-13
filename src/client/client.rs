@@ -199,7 +199,7 @@ where
                             continue;
                         }
 
-                        tracing::info!("Incrementing busy flag...");
+                        tracing::debug!("Incrementing busy flag...");
                         while self.busy(true).is_err() {
                             tracing::info!("Retrying increment bflag...");
                             sleep(Duration::from_millis(100)).await;
@@ -208,7 +208,7 @@ where
                         let output = match T::get(data, self.config.clone()).await {
                             Ok(output) => {
                                 tracing::debug!("Txn successful, setting busy flag to false...");
-                                tracing::info!("Decrementing busy flag...");
+                                tracing::debug!("Decrementing busy flag...");
                                 while self.busy(false).is_err() {
                                     tracing::debug!("Retrying bflag = true...");
                                     sleep(Duration::from_millis(100)).await;
@@ -217,7 +217,7 @@ where
                             }
                             Err(e) => {
                                 tracing::error!(
-                                    "Error getting transaction: {}. Setting bflag = false",
+                                    "Error getting transaction: {}. Decrementing busy flag...",
                                     e
                                 );
                                 while self.busy(false).is_err() {

@@ -29,7 +29,7 @@ async fn main() -> Result<()> {
     let buy_flag = Arc::new(AtomicBool::new(false));
     let busy_flag = Arc::new(RwLock::new(0u8));
     let trade_duration = config.trade.duration;
-    let trade_percent = config.trade.trade_percent;
+    let _trade_percent = config.trade.trade_percent;
     let solana_config_clone = config.solana.clone();
     let client_config = ClientConfig {
         id: None,
@@ -60,7 +60,7 @@ async fn main() -> Result<()> {
         proc_rx,
         rpc_pool_tx,
         2,
-        trade_flag.clone(),
+        buy_flag.clone(),
         busy_flag,
     );
     let mut position_manager = PositionManager::<ProtocolAccounts>::new(

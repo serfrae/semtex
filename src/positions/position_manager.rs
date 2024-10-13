@@ -182,29 +182,41 @@ where
     async fn drain_positions(&mut self) -> Result<()> {
         tracing::info!("Draining positions...");
         let positions = Arc::clone(&self.positions);
-        let pos_future = async move {
-            match positions.write() {
-                Ok(mut positions) => {
-                    for (_, account) in positions.drain(..) {
-                        let config = self.config.clone();
-                        tokio::spawn(async move {
-                            let res = account.execute_sell(config).await;
-                            if let Err(e) = res {
-                                tracing::error!("Error executing sell: {}", e);
-                            }
-                        });
-                    }
-                    positions.clear();
+
+        let mut futures = vec![];
+
+        {
+            let mut positions = match positions.write() {
+                Ok(positions) => {
+                    tracing::info!("Number of positions to drain: {}", positions.len());
+                    positions
                 }
                 Err(e) => {
                     tracing::error!("Error acquiring write lock: {}", e);
+                    return Ok(());
                 }
+            };
+
+            for (_, account) in positions.drain(..) {
+                let config = self.config.clone();
+                let future = tokio::spawn(async move {
+                    let res = account.execute_sell(config).await;
+                    if let Err(e) = res {
+                        tracing::error!("Error executing sell: {}", e);
+                    }
+                });
+                futures.push(future);
             }
-        };
+            positions.clear();
+        }
 
-        pos_future.await;
+        for future in futures {
+            if let Err(e) = future.await {
+                tracing::error!("Error awaiting sell task: {}", e);
+            }
+        }
+
         tracing::info!("Positions drained...");
-
         Ok(())
     }
 
