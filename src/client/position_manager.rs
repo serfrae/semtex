@@ -1,5 +1,5 @@
 use {
-    crate::{config::ClientConfig, error::Result, sellable::Sellable, worker::Worker},
+    crate::{config::ClientConfig, error::Result, sellable::Sellable},
     std::{
         future::Future,
         pin::Pin,
@@ -18,6 +18,7 @@ pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
     positions: Arc<RwLock<Vec<(i64, T)>>>,
     rx: crossbeam_channel::Receiver<(i64, T)>,
     position_duration: i64,
+    run_rx: mpsc::Receiver<bool>,
     shutdown_signal: Arc<AtomicBool>,
 }
 
@@ -29,6 +30,7 @@ where
         config: ClientConfig,
         rx: crossbeam_channel::Receiver<(i64, T)>,
         duration: i64,
+        run_rx: mpsc::Receiver<bool>,
     ) -> Self {
         let positions: Arc<RwLock<Vec<(i64, T)>>> = Arc::new(RwLock::new(Vec::new()));
         let shutdown_signal = Arc::new(AtomicBool::new(false));
@@ -40,11 +42,41 @@ where
             positions,
             rx,
             position_duration: duration,
+            run_rx,
             shutdown_signal,
         }
     }
 
-    pub async fn run(mut self) -> Result<()> {
+    pub async fn run(&mut self) -> Result<()> {
+        loop {
+            tokio::select! {
+                Some(sig) = self.run_rx.recv() => {
+                    if sig {
+                        tracing::info!("Received run signal, starting position manager...");
+                        self.shutdown_signal.store(false, Ordering::SeqCst);
+                        self.run_tasks();
+                        tracing::info!("Position manager stopped");
+                    } else {
+                        tracing::info!("Received stop signal, stopping position manager...");
+                        self.shutdown_signal.store(true, Ordering::SeqCst);
+                        if let (Some(recv_handle), Some(read_handle)) =
+                            (self.recv_handle.take(), self.read_handle.take())
+                        {
+                            let _ = tokio::try_join!(recv_handle, read_handle);
+                        }
+                        let _ = self.drain_positions().await;
+                    }
+                },
+                _ = tokio::signal::ctrl_c() => {
+                    tracing::info!("Received Ctrl+C signal, shutting down...");
+                    self.shutdown_signal.store(true, Ordering::SeqCst);
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    pub fn run_tasks(&mut self) {
         tracing::info!("Running position manager...");
         let positions = Arc::clone(&self.positions);
         let rx = self.rx.clone();
@@ -55,12 +87,8 @@ where
             while !recv_signal.load(Ordering::SeqCst) {
                 match rx.recv() {
                     Ok(data) => match positions.write() {
-                        Ok(mut positions) => {
-                            positions.push(data);
-                        }
-                        Err(e) => {
-                            tracing::error!("Error writing position: {}", e);
-                        }
+                        Ok(mut positions) => positions.push(data),
+                        Err(e) => tracing::error!("Error writing position: {}", e),
                     },
                     Err(e) => {
                         tracing::error!("Error getting position: {}", e);
@@ -68,6 +96,7 @@ where
                     }
                 }
             }
+            tracing::info!("Exiting recv loop...");
         }));
 
         self.read_handle = Some(tokio::spawn({
@@ -101,7 +130,7 @@ where
                         match positions.write() {
                             Ok(mut positions) => {
                                 tracing::debug!("Acquired write lock");
-                                for i in to_sell.iter().rev() {
+                                for i in to_sell.iter() {
                                     tracing::info!("Selling position: {}", i);
                                     let (_, accounts) = positions.remove(*i);
                                     let config = config.clone();
@@ -119,35 +148,17 @@ where
                             }
                         }
                     }
+                    tokio::task::yield_now().await;
                 }
+                tracing::info!("Exiting read loop...");
             }
         }));
-
-        let ctrl_c = tokio::spawn(async {
-            tokio::signal::ctrl_c()
-                .await
-                .expect("Failed to listen for Ctrl+C event");
-            tracing::info!("Received Ctrl+C signal, shutting down...");
-        });
-
-        let _ = tokio::try_join!(ctrl_c);
-        self.shutdown_signal.store(true, Ordering::SeqCst);
-        self.stop().await?;
-
-        Ok(())
     }
 
-    fn stop(mut self) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
-        Box::pin(async move {
-            if let Some(handle) = self.read_handle.take() {
-                handle.abort();
-            }
-
-            if let Some(handle) = self.recv_handle.take() {
-                handle.abort();
-            }
-
-            match self.positions.write() {
+    async fn drain_positions(&mut self) -> Result<()> {
+        let positions = Arc::clone(&self.positions);
+        let pos_future = async move {
+            match positions.write() {
                 Ok(mut positions) => {
                     for (_, account) in positions.drain(..) {
                         let config = self.config.clone();
@@ -164,8 +175,10 @@ where
                     tracing::error!("Error acquiring write lock: {}", e);
                 }
             }
+        };
 
-            Ok(())
-        })
+        pos_future.await;
+
+        Ok(())
     }
 }

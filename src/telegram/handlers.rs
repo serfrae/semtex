@@ -8,7 +8,10 @@ use {
     },
     std::{
         str::FromStr,
-        sync::{Arc, RwLock},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, RwLock,
+        },
     },
     teloxide::{
         errors::ApiError,
@@ -23,7 +26,8 @@ use {
 pub async fn handle_callback(
     bot: Bot,
     q: CallbackQuery,
-    flag: Arc<RwLock<bool>>,
+    trade_flag: Arc<RwLock<bool>>,
+    pos_tx: tokio::sync::mpsc::Sender<bool>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
     let chat_id = q
@@ -36,7 +40,7 @@ pub async fn handle_callback(
 
     if let Some(data) = q.data {
         if let Ok(cmd) = Command::from_str(data.as_str()) {
-            handler(&bot, &cmd, &chat_id, flag, client_config).await
+            handler(&bot, &cmd, &chat_id, trade_flag, pos_tx, client_config).await
         } else {
             error!("An invalid callback query was submitted");
             Err(teloxide::RequestError::Api(
@@ -55,27 +59,33 @@ pub async fn handle_command(
     bot: Bot,
     msg: Message,
     cmd: Command,
-    flag: Arc<RwLock<bool>>,
+    trade_flag: Arc<RwLock<bool>>,
+    pos_tx: tokio::sync::mpsc::Sender<bool>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
-    handler(&bot, &cmd, &msg.chat.id, flag, client_config).await
+    handler(&bot, &cmd, &msg.chat.id, trade_flag, pos_tx, client_config).await
 }
 
 async fn handler(
     bot: &Bot,
     cmd: &Command,
     chat_id: &ChatId,
-    flag: Arc<RwLock<bool>>,
+    trade_flag: Arc<RwLock<bool>>,
+    pos_tx: tokio::sync::mpsc::Sender<bool>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
     match cmd {
         Command::Start => handle_start(bot, chat_id).await?,
-        Command::StartBot => handle_start_bot(bot, chat_id, flag).await?,
-        Command::StopBot => handle_stop_bot(bot, chat_id, flag).await?,
+        Command::StartBot => handle_start_bot(bot, chat_id, trade_flag, pos_tx).await?,
+        Command::StopBot => handle_stop_bot(bot, chat_id, trade_flag).await?,
         Command::Balances => handle_balances(bot, chat_id, client_config).await?,
         Command::Positions => handle_positions(bot, chat_id, client_config).await?,
-        Command::EmergencySell => handle_emergency_sell(bot, chat_id, client_config).await?,
-        Command::Lockdown => handle_lockdown(bot, chat_id, client_config).await?,
+        Command::EmergencySell => {
+            handle_emergency_sell(bot, chat_id, client_config, trade_flag, pos_tx).await?
+        }
+        Command::Lockdown => {
+            handle_lockdown(bot, chat_id, client_config, trade_flag, pos_tx).await?
+        }
         Command::DisplaySecret => handle_secret(bot, chat_id).await?,
         Command::Help => {
             bot.send_message(*chat_id, Command::descriptions().to_string())
@@ -157,16 +167,24 @@ async fn handle_start(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
 async fn handle_start_bot(
     bot: &Bot,
     chat_id: &ChatId,
-    flag: Arc<RwLock<bool>>,
+    trade_flag: Arc<RwLock<bool>>,
+    pos_tx: tokio::sync::mpsc::Sender<bool>,
 ) -> ResponseResult<()> {
-    debug!("handle start bot");
-    match flag.write() {
+    tracing::info!("handle start bot");
+    match trade_flag.write() {
         Ok(mut f) => *f = true,
         Err(e) => {
             error!("Error writing to flag: {}", e);
             return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
         }
     }
+
+    pos_tx.send(true).await.map_err(|e| {
+        error!("Error sending position signal: {}", e);
+        RequestError::Api(ApiError::Unknown(e.to_string()))
+    })?;
+    tracing::info!("Starting sniper...");
+
     bot.send_message(*chat_id, "Starting DEX Sniper...").await?;
     bot.send_message(
         *chat_id,
@@ -187,12 +205,17 @@ async fn handle_stop_bot(
 ) -> ResponseResult<()> {
     debug!("handle stop bot");
     match flag.write() {
-        Ok(mut f) => *f = false,
+        Ok(mut f) => {
+            if *f {
+                *f = false
+            }
+        }
         Err(e) => {
-            error!("Error writing to flag: {}", e);
+            error!("error writing to flag: {}", e);
             return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
         }
     }
+    tracing::info!("Stopping sniper...");
     bot.send_message(*chat_id, "Stopping DEX Sniper...").await?;
     bot.send_message(*chat_id, "DEX Sniper successfully stopped.")
         .await?;
@@ -278,37 +301,58 @@ async fn handle_emergency_sell(
     bot: &Bot,
     chat_id: &ChatId,
     client_config: ClientConfig,
+    trade_flag: Arc<RwLock<bool>>,
+    pos_tx: tokio::sync::mpsc::Sender<bool>,
 ) -> ResponseResult<()> {
-    debug!("handle emergency sell");
+    tracing::info!("handle emergency sell");
     let config = load_config().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
     let url = client_config.get_url();
     let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
 
-    let wallet =
-        get_keypair_file().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    let pubkey = wallet.pubkey();
-    let balance = client
-        .get_balance(&pubkey)
-        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    let transfer_ix = solana_sdk::system_instruction::transfer(
-        &pubkey,
-        &Pubkey::from_str(&config.wallets.wallet_a)
-            .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
-        balance,
-    );
-    let txn = Transaction::new_signed_with_payer(
-        &[transfer_ix],
-        Some(&pubkey),
-        &[&wallet],
-        client
-            .get_latest_blockhash()
-            .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
-    );
-    let signature = client.send_and_confirm_transaction(&txn);
+    tracing::info!("e sell - before pos_tx.send");
+    pos_tx.send(false).await.map_err(|e| {
+        error!("Error sending position signal: {}", e);
+        RequestError::Api(ApiError::Unknown(e.to_string()))
+    })?;
+
+    tracing::info!("e sell - before flag");
+    match trade_flag.write() {
+        Ok(mut f) => {
+            if *f {
+                *f = false;
+            }
+        }
+        Err(e) => {
+            error!("error writing to flag: {}", e);
+            return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
+        }
+    }
+
+    //let wallet =
+    //    get_keypair_file().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
+    //let pubkey = wallet.pubkey();
+    //let balance = client
+    //    .get_balance(&pubkey)
+    //    .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
+    //let transfer_ix = solana_sdk::system_instruction::transfer(
+    //    &pubkey,
+    //    &Pubkey::from_str(&config.wallets.wallet_a)
+    //        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
+    //    balance,
+    //);
+    //let txn = Transaction::new_signed_with_payer(
+    //    &[transfer_ix],
+    //    Some(&pubkey),
+    //    &[&wallet],
+    //    client
+    //        .get_latest_blockhash()
+    //        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
+    //);
+    //let signature = client.send_and_confirm_transaction(&txn);
     bot.send_message(*chat_id, "Triggering emergency sell...")
         .await?;
-    bot.send_message(*chat_id, format!("Signature: {:?}", signature))
-        .await?;
+    //bot.send_message(*chat_id, format!("Signature: {:?}", signature))
+    //    .await?;
     bot.send_message(*chat_id, main_text())
         .parse_mode(ParseMode::Html)
         .reply_markup(create_keyboard())
@@ -320,44 +364,65 @@ async fn handle_lockdown(
     bot: &Bot,
     chat_id: &ChatId,
     client_config: ClientConfig,
+    trade_flag: Arc<RwLock<bool>>,
+    pos_tx: tokio::sync::mpsc::Sender<bool>,
 ) -> ResponseResult<()> {
-    debug!("handle lockdown");
+    tracing::info!("handle lockdown");
     let config = load_config().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
     let url = client_config.get_url();
     let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
 
-    let wallet =
-        get_keypair_file().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    let pubkey = wallet.pubkey();
-    let balance = client
-        .get_balance(&pubkey)
-        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    let transfer_ix = solana_sdk::system_instruction::transfer(
-        &pubkey,
-        &Pubkey::from_str(&config.wallets.wallet_b)
-            .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
-        balance,
-    );
-    let txn = Transaction::new_signed_with_payer(
-        &[transfer_ix],
-        Some(&pubkey),
-        &[&wallet],
-        client
-            .get_latest_blockhash()
-            .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
-    );
-    let signature = client.send_and_confirm_transaction(&txn);
+    tracing::info!("lockdown - before pos_tx.send");
+    pos_tx.send(false).await.map_err(|e| {
+        error!("Error sending position signal: {}", e);
+        RequestError::Api(ApiError::Unknown(e.to_string()))
+    })?;
+
+    tracing::info!("lockdown - before trade flag");
+    match trade_flag.write() {
+        Ok(mut f) => {
+            if *f {
+                *f = false;
+            }
+        }
+        Err(e) => {
+            error!("error writing to flag: {}", e);
+            return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
+        }
+    }
+
+    //let wallet =
+    //    get_keypair_file().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
+    //let pubkey = wallet.pubkey();
+    //let balance = client
+    //    .get_balance(&pubkey)
+    //    .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
+    //let transfer_ix = solana_sdk::system_instruction::transfer(
+    //    &pubkey,
+    //    &Pubkey::from_str(&config.wallets.wallet_b)
+    //        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
+    //    balance,
+    //);
+    //let txn = Transaction::new_signed_with_payer(
+    //    &[transfer_ix],
+    //    Some(&pubkey),
+    //    &[&wallet],
+    //    client
+    //        .get_latest_blockhash()
+    //        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
+    //);
+    //let signature = client.send_and_confirm_transaction(&txn);
     bot.send_message(*chat_id, "Triggering emergency sell...")
         .await?;
     bot.send_message(*chat_id, "Transferring to external wallet...")
         .await?;
-    bot.send_message(*chat_id, format!("Signature: {:?}", signature))
-        .await?;
+    //bot.send_message(*chat_id, format!("Signature: {:?}", signature))
+    //    .await?;
     bot.send_message(*chat_id, main_text())
         .parse_mode(ParseMode::Html)
         .reply_markup(create_keyboard())
         .await?;
-    unimplemented!();
+    Ok(())
 }
 
 async fn handle_secret(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {

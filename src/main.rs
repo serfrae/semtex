@@ -6,13 +6,13 @@ use {
         position_manager::PositionManager,
         processor::ProcessingManager,
         telegram::TelegramBot,
-        types::{ProtocolAccounts, Protocol},
+        types::{Protocol, ProtocolAccounts},
         ws::WsManager,
     },
     solana_client::pubsub_client::LogsSubscription,
     solana_rpc_client_api::response::{Response, RpcLogsResponse},
     solana_sdk::signature::Signature,
-    std::sync::{Arc, RwLock},
+    std::sync::{atomic::AtomicBool, Arc, RwLock},
     tracing::{info, span, Level},
 };
 
@@ -37,9 +37,15 @@ async fn main() -> Result<()> {
         api_key: solana_config_clone.api_key,
         target: None,
     };
+    let (pos_tx, pos_rx) = tokio::sync::mpsc::channel::<bool>(1);
 
     info!("Creating teloxide bot...");
-    let telegram_bot = TelegramBot::new(config.bot, client_config.clone(), Arc::clone(&trade_flag));
+    let telegram_bot = TelegramBot::new(
+        config.bot,
+        client_config.clone(),
+        Arc::clone(&trade_flag),
+        pos_tx,
+    );
 
     let (ws_tx, ws_rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
     let (proc_tx, proc_rx) = crossbeam_channel::unbounded::<(Protocol, Signature)>();
@@ -57,24 +63,36 @@ async fn main() -> Result<()> {
         trade_flag.clone(),
         busy_flag,
     );
-    let position_manager =
-        PositionManager::<ProtocolAccounts>::new(client_config, rpc_pool_rx, trade_duration);
+    let mut position_manager = PositionManager::<ProtocolAccounts>::new(
+        client_config,
+        rpc_pool_rx,
+        trade_duration,
+        pos_rx,
+    );
 
+    let mut handles = Vec::with_capacity(5);
     info!("Running data retrieval...");
-    let _ws_handle = tokio::spawn(async move { ws_manager.run().await });
+    handles.push(tokio::spawn(async move { ws_manager.run().await }));
 
     info!("Running processors...");
-    let _proc_handle = tokio::spawn(async move { proc_manager.run().await });
+    handles.push(tokio::spawn(async move { proc_manager.run().await }));
 
     info!("Running rpc clients...");
-    let _rpc_handle = tokio::spawn(async move { rpc_transaction_manager.run().await });
+    handles.push(tokio::spawn(
+        async move { rpc_transaction_manager.run().await },
+    ));
 
-    let _position_handle = tokio::spawn(async move { position_manager.run().await });
+    handles.push(tokio::spawn(async move { position_manager.run().await }));
 
     info!("Running telegram bot...");
-    let _bot_handle = tokio::spawn(async move { telegram_bot.run().await });
+    handles.push(tokio::spawn(async move { telegram_bot.run().await }));
 
     tokio::signal::ctrl_c().await?;
+    for handle in handles.drain(..) {
+        handle.abort();
+    }
 
-    Ok(())
+    std::process::exit(0);
+
+    //Ok(())
 }

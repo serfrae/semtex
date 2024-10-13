@@ -4,8 +4,8 @@ use {
         config::{BotConfig, ClientConfig},
         error::Result,
     },
-    std::sync::{Arc, RwLock},
-    teloxide::{dptree::deps, prelude::*, update_listeners::webhooks},
+    std::sync::{atomic::AtomicBool, Arc, RwLock},
+    teloxide::{prelude::*, update_listeners::webhooks},
     tracing::info,
 };
 
@@ -14,6 +14,7 @@ pub struct TelegramBot {
     pub bot_config: BotConfig,
     pub client_config: ClientConfig,
     pub trade_flag: Arc<RwLock<bool>>,
+    pub pos_tx: tokio::sync::mpsc::Sender<bool>,
 }
 
 impl TelegramBot {
@@ -21,18 +22,21 @@ impl TelegramBot {
         bot_config: BotConfig,
         client_config: ClientConfig,
         trade_flag: Arc<RwLock<bool>>,
+        pos_tx: tokio::sync::mpsc::Sender<bool>,
     ) -> Self {
         TelegramBot {
             bot: Bot::new(bot_config.telegram_token.clone()),
             bot_config,
             client_config,
             trade_flag,
+            pos_tx,
         }
     }
 
     pub async fn run(self) -> Result<()> {
         let flag = Arc::clone(&self.trade_flag);
         let client_config = self.client_config.clone();
+        let pos_tx = self.pos_tx.clone();
         let handler = dptree::entry()
             .branch(
                 Update::filter_message()
@@ -45,6 +49,7 @@ impl TelegramBot {
                                 msg,
                                 cmd,
                                 Arc::clone(&flag),
+                                pos_tx.clone(),
                                 client_config.clone(),
                             )
                         }
@@ -52,7 +57,13 @@ impl TelegramBot {
             )
             .branch(Update::filter_callback_query().endpoint({
                 move |bot: Bot, q: CallbackQuery| {
-                    handle_callback(bot, q, Arc::clone(&flag), self.client_config.clone())
+                    handle_callback(
+                        bot,
+                        q,
+                        Arc::clone(&flag),
+                        self.pos_tx.clone(),
+                        self.client_config.clone(),
+                    )
                 }
             }));
 
