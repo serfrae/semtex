@@ -1,6 +1,7 @@
 use {
     super::commands::Command,
-    crate::config::{keypair::*, load_config, ClientConfig},
+    crate::{config::{keypair::*, load_config, ClientConfig}, positions::PositionManagerFlag,
+    },
     solana_client::{rpc_client::RpcClient, rpc_request::TokenAccountsFilter},
     solana_sdk::{
         bs58, commitment_config::CommitmentConfig, pubkey::Pubkey, signature::Signer,
@@ -20,6 +21,7 @@ use {
         utils::command::BotCommands,
         RequestError,
     },
+    tokio::sync::mpsc::Sender,
     tracing::{debug, error, info},
 };
 
@@ -27,7 +29,7 @@ pub async fn handle_callback(
     bot: Bot,
     q: CallbackQuery,
     trade_flag: Arc<RwLock<bool>>,
-    pos_tx: tokio::sync::mpsc::Sender<bool>,
+    pos_tx: Sender<PositionManagerFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
     let chat_id = q
@@ -60,7 +62,7 @@ pub async fn handle_command(
     msg: Message,
     cmd: Command,
     trade_flag: Arc<RwLock<bool>>,
-    pos_tx: tokio::sync::mpsc::Sender<bool>,
+    pos_tx: Sender<PositionManagerFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
     handler(&bot, &cmd, &msg.chat.id, trade_flag, pos_tx, client_config).await
@@ -71,7 +73,7 @@ async fn handler(
     cmd: &Command,
     chat_id: &ChatId,
     trade_flag: Arc<RwLock<bool>>,
-    pos_tx: tokio::sync::mpsc::Sender<bool>,
+    pos_tx: Sender<PositionManagerFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
     match cmd {
@@ -168,7 +170,7 @@ async fn handle_start_bot(
     bot: &Bot,
     chat_id: &ChatId,
     trade_flag: Arc<RwLock<bool>>,
-    pos_tx: tokio::sync::mpsc::Sender<bool>,
+    pos_tx: Sender<PositionManagerFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle start bot");
     match trade_flag.write() {
@@ -179,7 +181,7 @@ async fn handle_start_bot(
         }
     }
 
-    pos_tx.send(true).await.map_err(|e| {
+    pos_tx.send(PositionManagerFlag::Run).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
@@ -302,20 +304,18 @@ async fn handle_emergency_sell(
     chat_id: &ChatId,
     client_config: ClientConfig,
     trade_flag: Arc<RwLock<bool>>,
-    pos_tx: tokio::sync::mpsc::Sender<bool>,
+    pos_tx: Sender<PositionManagerFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle emergency sell");
     let config = load_config().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
     let url = client_config.get_url();
     let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
 
-    tracing::info!("e sell - before pos_tx.send");
-    pos_tx.send(false).await.map_err(|e| {
+    pos_tx.send(PositionManagerFlag::Drain).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
 
-    tracing::info!("e sell - before flag");
     match trade_flag.write() {
         Ok(mut f) => {
             if *f {
@@ -365,20 +365,18 @@ async fn handle_lockdown(
     chat_id: &ChatId,
     client_config: ClientConfig,
     trade_flag: Arc<RwLock<bool>>,
-    pos_tx: tokio::sync::mpsc::Sender<bool>,
+    pos_tx: Sender<PositionManagerFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle lockdown");
     let config = load_config().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
     let url = client_config.get_url();
     let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
 
-    tracing::info!("lockdown - before pos_tx.send");
-    pos_tx.send(false).await.map_err(|e| {
+    pos_tx.send(PositionManagerFlag::Stop).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
 
-    tracing::info!("lockdown - before trade flag");
     match trade_flag.write() {
         Ok(mut f) => {
             if *f {

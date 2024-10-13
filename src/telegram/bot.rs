@@ -3,9 +3,11 @@ use {
     crate::{
         config::{BotConfig, ClientConfig},
         error::Result,
+        positions::PositionManagerFlag,
     },
     std::sync::{atomic::AtomicBool, Arc, RwLock},
     teloxide::{prelude::*, update_listeners::webhooks},
+    tokio::sync::mpsc::Sender,
     tracing::info,
 };
 
@@ -14,7 +16,7 @@ pub struct TelegramBot {
     pub bot_config: BotConfig,
     pub client_config: ClientConfig,
     pub trade_flag: Arc<RwLock<bool>>,
-    pub pos_tx: tokio::sync::mpsc::Sender<bool>,
+    pub pos_tx: Sender<PositionManagerFlag>,
 }
 
 impl TelegramBot {
@@ -22,7 +24,7 @@ impl TelegramBot {
         bot_config: BotConfig,
         client_config: ClientConfig,
         trade_flag: Arc<RwLock<bool>>,
-        pos_tx: tokio::sync::mpsc::Sender<bool>,
+        pos_tx: Sender<PositionManagerFlag>,
     ) -> Self {
         TelegramBot {
             bot: Bot::new(bot_config.telegram_token.clone()),

@@ -1,15 +1,17 @@
 use {
     crate::{config::ClientConfig, error::Result, sellable::Sellable},
-    std::{
-        future::Future,
-        pin::Pin,
-        sync::{
-            atomic::{AtomicBool, Ordering},
-            Arc, RwLock,
-        },
+    std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, RwLock,
     },
     tokio::{sync::mpsc, task::JoinHandle},
 };
+
+pub enum PositionManagerFlag {
+    Run,
+    Stop,
+    Drain,
+}
 
 pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
     config: ClientConfig,
@@ -18,7 +20,7 @@ pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
     positions: Arc<RwLock<Vec<(i64, T)>>>,
     rx: crossbeam_channel::Receiver<(i64, T)>,
     position_duration: i64,
-    run_rx: mpsc::Receiver<bool>,
+    run_rx: mpsc::Receiver<PositionManagerFlag>,
     shutdown_signal: Arc<AtomicBool>,
 }
 
@@ -30,7 +32,7 @@ where
         config: ClientConfig,
         rx: crossbeam_channel::Receiver<(i64, T)>,
         duration: i64,
-        run_rx: mpsc::Receiver<bool>,
+        run_rx: mpsc::Receiver<PositionManagerFlag>,
     ) -> Self {
         let positions: Arc<RwLock<Vec<(i64, T)>>> = Arc::new(RwLock::new(Vec::new()));
         let shutdown_signal = Arc::new(AtomicBool::new(false));
@@ -50,21 +52,30 @@ where
     pub async fn run(&mut self) -> Result<()> {
         loop {
             tokio::select! {
-                Some(sig) = self.run_rx.recv() => {
-                    if sig {
-                        tracing::info!("Received run signal, starting position manager...");
-                        self.shutdown_signal.store(false, Ordering::SeqCst);
-                        self.run_tasks();
-                        tracing::info!("Position manager stopped");
-                    } else {
-                        tracing::info!("Received stop signal, stopping position manager...");
-                        self.shutdown_signal.store(true, Ordering::SeqCst);
-                        if let (Some(recv_handle), Some(read_handle)) =
-                            (self.recv_handle.take(), self.read_handle.take())
-                        {
-                            let _ = tokio::try_join!(recv_handle, read_handle);
+                Some(flag) = self.run_rx.recv() => {
+                    match flag {
+                        PositionManagerFlag::Run => {
+                            tracing::info!("Received run signal, starting position manager...");
+                            self.shutdown_signal.store(false, Ordering::SeqCst);
+                            self.run_tasks();
                         }
-                        let _ = self.drain_positions().await;
+                        PositionManagerFlag::Stop => {
+                            self.shutdown_signal.store(true, Ordering::SeqCst);
+                            if let (Some(recv_handle), Some(read_handle)) =
+                                (self.recv_handle.take(), self.read_handle.take())
+                            {
+                                let _ = tokio::try_join!(recv_handle, read_handle);
+                            }
+                        },
+                        PositionManagerFlag::Drain => {
+                            self.shutdown_signal.store(true, Ordering::SeqCst);
+                            if let (Some(recv_handle), Some(read_handle)) =
+                                (self.recv_handle.take(), self.read_handle.take())
+                            {
+                                let _ = tokio::try_join!(recv_handle, read_handle);
+                            }
+                            let _ = self.drain_positions().await;
+                        }
                     }
                 },
                 _ = tokio::signal::ctrl_c() => {
@@ -85,14 +96,17 @@ where
 
         self.recv_handle = Some(tokio::spawn(async move {
             while !recv_signal.load(Ordering::SeqCst) {
-                match rx.recv() {
+                match rx.try_recv() {
                     Ok(data) => match positions.write() {
                         Ok(mut positions) => positions.push(data),
                         Err(e) => tracing::error!("Error writing position: {}", e),
                     },
-                    Err(e) => {
-                        tracing::error!("Error getting position: {}", e);
+                    Err(crossbeam_channel::TryRecvError::Empty) => {
                         tokio::task::yield_now().await;
+                    }
+                    Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                        tracing::error!("Channel disconnected, exiting recv loop...");
+                        break;
                     }
                 }
             }
@@ -156,6 +170,7 @@ where
     }
 
     async fn drain_positions(&mut self) -> Result<()> {
+        tracing::info!("Draining positions...");
         let positions = Arc::clone(&self.positions);
         let pos_future = async move {
             match positions.write() {
@@ -178,6 +193,7 @@ where
         };
 
         pos_future.await;
+        tracing::info!("Positions drained...");
 
         Ok(())
     }
