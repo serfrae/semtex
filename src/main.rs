@@ -26,7 +26,7 @@ async fn main() -> Result<()> {
 
     info!("Getting config...");
     let config: Config = load_config()?;
-    let trade_flag = Arc::new(RwLock::new(false));
+    let buy_flag = Arc::new(AtomicBool::new(false));
     let busy_flag = Arc::new(RwLock::new(0u8));
     let trade_duration = config.trade.duration;
     let trade_percent = config.trade.trade_percent;
@@ -43,7 +43,7 @@ async fn main() -> Result<()> {
     let telegram_bot = TelegramBot::new(
         config.bot,
         client_config.clone(),
-        Arc::clone(&trade_flag),
+        Arc::clone(&buy_flag),
         pos_tx,
     );
 

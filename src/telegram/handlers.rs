@@ -1,6 +1,8 @@
 use {
     super::commands::Command,
-    crate::{config::{keypair::*, load_config, ClientConfig}, positions::PositionManagerFlag,
+    crate::{
+        config::{keypair::*, load_config, ClientConfig},
+        positions::PositionManagerFlag,
     },
     solana_client::{rpc_client::RpcClient, rpc_request::TokenAccountsFilter},
     solana_sdk::{
@@ -28,7 +30,7 @@ use {
 pub async fn handle_callback(
     bot: Bot,
     q: CallbackQuery,
-    trade_flag: Arc<RwLock<bool>>,
+    buy_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionManagerFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
@@ -42,7 +44,7 @@ pub async fn handle_callback(
 
     if let Some(data) = q.data {
         if let Ok(cmd) = Command::from_str(data.as_str()) {
-            handler(&bot, &cmd, &chat_id, trade_flag, pos_tx, client_config).await
+            handler(&bot, &cmd, &chat_id, buy_flag, pos_tx, &client_config).await
         } else {
             error!("An invalid callback query was submitted");
             Err(teloxide::RequestError::Api(
@@ -61,33 +63,33 @@ pub async fn handle_command(
     bot: Bot,
     msg: Message,
     cmd: Command,
-    trade_flag: Arc<RwLock<bool>>,
+    buy_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionManagerFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
-    handler(&bot, &cmd, &msg.chat.id, trade_flag, pos_tx, client_config).await
+    handler(&bot, &cmd, &msg.chat.id, buy_flag, pos_tx, &client_config).await
 }
 
 async fn handler(
     bot: &Bot,
     cmd: &Command,
     chat_id: &ChatId,
-    trade_flag: Arc<RwLock<bool>>,
+    buy_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionManagerFlag>,
-    client_config: ClientConfig,
+    client_config: &ClientConfig,
 ) -> ResponseResult<()> {
     match cmd {
         Command::Start => handle_start(bot, chat_id).await?,
-        Command::StartBot => handle_start_bot(bot, chat_id, trade_flag, pos_tx).await?,
-        Command::StopBot => handle_stop_bot(bot, chat_id, trade_flag).await?,
+        Command::StartBot => handle_start_bot(bot, chat_id, buy_flag, pos_tx).await?,
+        Command::StopBot => handle_stop_bot(bot, chat_id, buy_flag, pos_tx).await?,
+        Command::StopBuys => handle_stop_buys(bot, chat_id, buy_flag).await?,
+        Command::StopSells => handle_stop_sells(bot, chat_id, pos_tx).await?,
+        Command::ResumeBuys => handle_resume_buys(bot, chat_id, buy_flag).await?,
+        Command::ResumeSells => handle_resume_sells(bot, chat_id, pos_tx).await?,
         Command::Balances => handle_balances(bot, chat_id, client_config).await?,
         Command::Positions => handle_positions(bot, chat_id, client_config).await?,
-        Command::EmergencySell => {
-            handle_emergency_sell(bot, chat_id, client_config, trade_flag, pos_tx).await?
-        }
-        Command::Lockdown => {
-            handle_lockdown(bot, chat_id, client_config, trade_flag, pos_tx).await?
-        }
+        Command::EmergencySell => handle_emergency_sell(bot, chat_id, buy_flag, pos_tx).await?,
+        Command::Lockdown => handle_lockdown(bot, chat_id, client_config, buy_flag, pos_tx).await?,
         Command::DisplaySecret => handle_secret(bot, chat_id).await?,
         Command::Help => {
             bot.send_message(*chat_id, Command::descriptions().to_string())
@@ -105,9 +107,17 @@ fn main_text() -> String {
 
 Please select an option:
 
-<b>Start Bot:</b> Starts the DEX sniper
+<b>Start Bot:</b> Starts the DEX sniper - Buys and sells tokens
 
-<b>Stop Bot:</b> Stops the DEX sniper
+<b>Stop Bot:</b> Stops both buys and sells
+
+<b>Stop Buys:</b> Stops buys only
+
+<b>Stop Sells:</b> Stops sells only
+
+<b>Resume Buys:</b> Resumes buys only
+
+<b>Resume Sells:</b> Resumes sells only
 
 <b>Balances:</b> Displays all tokens and their respective balances
 
@@ -131,12 +141,20 @@ fn create_keyboard() -> InlineKeyboardMarkup {
             InlineKeyboardButton::callback("🛑 Stop Bot", "stop_bot"),
         ],
         vec![
-            InlineKeyboardButton::callback("📈 Positions", "positions"),
-            InlineKeyboardButton::callback("💷 Balances", "balances"),
+            InlineKeyboardButton::callback("🟢 Stop Buys", "stop_buys"),
+            InlineKeyboardButton::callback("🛑 Stop Sells", "stop_sells"),
+        ],
+        vec![
+            InlineKeyboardButton::callback("🟢 Resume Buys", "resume_buys"),
+            InlineKeyboardButton::callback("🛑 Resume Sells", "resume_sells"),
         ],
         vec![
             InlineKeyboardButton::callback("🚨 Emergency Sell", "emergency_sell"),
             InlineKeyboardButton::callback("🔒 Lockdown", "lockdown"),
+        ],
+        vec![
+            InlineKeyboardButton::callback("📈 Positions", "positions"),
+            InlineKeyboardButton::callback("💷 Balances", "balances"),
         ],
         vec![
             InlineKeyboardButton::callback("🤫 Secret", "display_secret"),
@@ -166,20 +184,16 @@ async fn handle_start(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
     Ok(())
 }
 
+/// Starts both buys and sells
 async fn handle_start_bot(
     bot: &Bot,
     chat_id: &ChatId,
-    trade_flag: Arc<RwLock<bool>>,
+    buy_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionManagerFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle start bot");
-    match trade_flag.write() {
-        Ok(mut f) => *f = true,
-        Err(e) => {
-            error!("Error writing to flag: {}", e);
-            return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
-        }
-    }
+
+    buy_flag.store(true, Ordering::SeqCst);
 
     pos_tx.send(PositionManagerFlag::Run).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
@@ -200,23 +214,36 @@ async fn handle_start_bot(
     Ok(())
 }
 
+/// Immediately stops both buys and sells
 async fn handle_stop_bot(
     bot: &Bot,
     chat_id: &ChatId,
-    flag: Arc<RwLock<bool>>,
+    buy_flag: Arc<AtomicBool>,
+    pos_tx: Sender<PositionManagerFlag>,
+) -> ResponseResult<()> {
+    pos_tx.send(PositionManagerFlag::Stop).await.map_err(|e| {
+        error!("Error sending position signal: {}", e);
+        RequestError::Api(ApiError::Unknown(e.to_string()))
+    })?;
+
+    buy_flag.store(false, Ordering::SeqCst);
+
+    bot.send_message(*chat_id, "Stopping buys and sells...")
+        .await?;
+    bot.send_message(*chat_id, main_text())
+        .parse_mode(ParseMode::Html)
+        .reply_markup(create_keyboard())
+        .await?;
+    Ok(())
+}
+/// Stops buys immediately, but allows sells to complete
+async fn handle_stop_buys(
+    bot: &Bot,
+    chat_id: &ChatId,
+    buy_flag: Arc<AtomicBool>,
 ) -> ResponseResult<()> {
     debug!("handle stop bot");
-    match flag.write() {
-        Ok(mut f) => {
-            if *f {
-                *f = false
-            }
-        }
-        Err(e) => {
-            error!("error writing to flag: {}", e);
-            return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
-        }
-    }
+    buy_flag.store(false, Ordering::SeqCst);
     tracing::info!("Stopping sniper...");
     bot.send_message(*chat_id, "Stopping DEX Sniper...").await?;
     bot.send_message(*chat_id, "DEX Sniper successfully stopped.")
@@ -228,10 +255,63 @@ async fn handle_stop_bot(
     Ok(())
 }
 
+async fn handle_stop_sells(
+    bot: &Bot,
+    chat_id: &ChatId,
+    pos_tx: Sender<PositionManagerFlag>,
+) -> ResponseResult<()> {
+    debug!("handle stop sell");
+    pos_tx.send(PositionManagerFlag::Stop).await.map_err(|e| {
+        error!("Error sending position signal: {}", e);
+        RequestError::Api(ApiError::Unknown(e.to_string()))
+    })?;
+    bot.send_message(*chat_id, "Stopping sells...").await?;
+    bot.send_message(*chat_id, main_text())
+        .parse_mode(ParseMode::Html)
+        .reply_markup(create_keyboard())
+        .await?;
+    Ok(())
+}
+
+/// Resume buys only
+async fn handle_resume_buys(
+    bot: &Bot,
+    chat_id: &ChatId,
+    buy_flag: Arc<AtomicBool>,
+) -> ResponseResult<()> {
+    debug!("handle resume buy");
+    buy_flag.store(true, Ordering::SeqCst);
+    bot.send_message(*chat_id, "Resuming buys...").await?;
+    bot.send_message(*chat_id, main_text())
+        .parse_mode(ParseMode::Html)
+        .reply_markup(create_keyboard())
+        .await?;
+    Ok(())
+}
+
+/// Resumes sells only
+async fn handle_resume_sells(
+    bot: &Bot,
+    chat_id: &ChatId,
+    pos_tx: Sender<PositionManagerFlag>,
+) -> ResponseResult<()> {
+    debug!("handle resume sell");
+    pos_tx.send(PositionManagerFlag::Run).await.map_err(|e| {
+        error!("Error sending position signal: {}", e);
+        RequestError::Api(ApiError::Unknown(e.to_string()))
+    })?;
+    bot.send_message(*chat_id, "Resuming sells...").await?;
+    bot.send_message(*chat_id, main_text())
+        .parse_mode(ParseMode::Html)
+        .reply_markup(create_keyboard())
+        .await?;
+    Ok(())
+}
+
 async fn handle_balances(
     bot: &Bot,
     chat_id: &ChatId,
-    client_config: ClientConfig,
+    client_config: &ClientConfig,
 ) -> ResponseResult<()> {
     debug!("handle balances");
     bot.send_message(*chat_id, "Retrieving balances...").await?;
@@ -257,7 +337,7 @@ async fn handle_balances(
 async fn handle_positions(
     bot: &Bot,
     chat_id: &ChatId,
-    client_config: ClientConfig,
+    client_config: &ClientConfig,
 ) -> ResponseResult<()> {
     debug!("handle positions");
     bot.send_message(*chat_id, "Retrieving positions...")
@@ -299,14 +379,40 @@ async fn handle_positions(
     Ok(())
 }
 
+/// Immediately stops buys and sells, and sells all outstanding positions
 async fn handle_emergency_sell(
     bot: &Bot,
     chat_id: &ChatId,
-    client_config: ClientConfig,
-    trade_flag: Arc<RwLock<bool>>,
+    buy_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionManagerFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle emergency sell");
+
+    pos_tx.send(PositionManagerFlag::Drain).await.map_err(|e| {
+        error!("Error sending position signal: {}", e);
+        RequestError::Api(ApiError::Unknown(e.to_string()))
+    })?;
+
+    buy_flag.store(false, Ordering::SeqCst);
+
+    bot.send_message(*chat_id, "Triggering emergency sell...")
+        .await?;
+    bot.send_message(*chat_id, main_text())
+        .parse_mode(ParseMode::Html)
+        .reply_markup(create_keyboard())
+        .await?;
+    Ok(())
+}
+
+/// Immediately stops buys and sells, and sells all outstanding positions and withdraws to an
+/// external wallet
+async fn handle_lockdown(
+    bot: &Bot,
+    chat_id: &ChatId,
+    client_config: &ClientConfig,
+    buy_flag: Arc<AtomicBool>,
+    pos_tx: Sender<PositionManagerFlag>,
+) -> ResponseResult<()> {
     let config = load_config().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
     let url = client_config.get_url();
     let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
@@ -316,113 +422,17 @@ async fn handle_emergency_sell(
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
 
-    match trade_flag.write() {
-        Ok(mut f) => {
-            if *f {
-                *f = false;
-            }
-        }
-        Err(e) => {
-            error!("error writing to flag: {}", e);
-            return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
-        }
-    }
+    buy_flag.store(false, Ordering::SeqCst);
 
-    //let wallet =
-    //    get_keypair_file().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    //let pubkey = wallet.pubkey();
-    //let balance = client
-    //    .get_balance(&pubkey)
-    //    .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    //let transfer_ix = solana_sdk::system_instruction::transfer(
-    //    &pubkey,
-    //    &Pubkey::from_str(&config.wallets.wallet_a)
-    //        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
-    //    balance,
-    //);
-    //let txn = Transaction::new_signed_with_payer(
-    //    &[transfer_ix],
-    //    Some(&pubkey),
-    //    &[&wallet],
-    //    client
-    //        .get_latest_blockhash()
-    //        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
-    //);
-    //let signature = client.send_and_confirm_transaction(&txn);
-    bot.send_message(*chat_id, "Triggering emergency sell...")
-        .await?;
-    //bot.send_message(*chat_id, format!("Signature: {:?}", signature))
-    //    .await?;
-    bot.send_message(*chat_id, main_text())
-        .parse_mode(ParseMode::Html)
-        .reply_markup(create_keyboard())
-        .await?;
     Ok(())
 }
 
-async fn handle_lockdown(
-    bot: &Bot,
-    chat_id: &ChatId,
-    client_config: ClientConfig,
-    trade_flag: Arc<RwLock<bool>>,
-    pos_tx: Sender<PositionManagerFlag>,
-) -> ResponseResult<()> {
-    tracing::info!("handle lockdown");
-    let config = load_config().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    let url = client_config.get_url();
-    let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
-
-    pos_tx.send(PositionManagerFlag::Stop).await.map_err(|e| {
-        error!("Error sending position signal: {}", e);
-        RequestError::Api(ApiError::Unknown(e.to_string()))
-    })?;
-
-    match trade_flag.write() {
-        Ok(mut f) => {
-            if *f {
-                *f = false;
-            }
-        }
-        Err(e) => {
-            error!("error writing to flag: {}", e);
-            return Err(RequestError::Api(ApiError::Unknown(e.to_string())));
-        }
-    }
-
-    //let wallet =
-    //    get_keypair_file().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    //let pubkey = wallet.pubkey();
-    //let balance = client
-    //    .get_balance(&pubkey)
-    //    .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
-    //let transfer_ix = solana_sdk::system_instruction::transfer(
-    //    &pubkey,
-    //    &Pubkey::from_str(&config.wallets.wallet_b)
-    //        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
-    //    balance,
-    //);
-    //let txn = Transaction::new_signed_with_payer(
-    //    &[transfer_ix],
-    //    Some(&pubkey),
-    //    &[&wallet],
-    //    client
-    //        .get_latest_blockhash()
-    //        .map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?,
-    //);
-    //let signature = client.send_and_confirm_transaction(&txn);
-    bot.send_message(*chat_id, "Triggering emergency sell...")
-        .await?;
-    bot.send_message(*chat_id, "Transferring to external wallet...")
-        .await?;
-    //bot.send_message(*chat_id, format!("Signature: {:?}", signature))
-    //    .await?;
-    bot.send_message(*chat_id, main_text())
-        .parse_mode(ParseMode::Html)
-        .reply_markup(create_keyboard())
-        .await?;
+/// Withdraw funds to an external wallet
+async fn handle_withdraw() -> ResponseResult<()> {
     Ok(())
 }
 
+/// Displays secret and keypair path
 async fn handle_secret(bot: &Bot, chat_id: &ChatId) -> ResponseResult<()> {
     debug!("handle secret");
     let keypair_path = crate::config::get_folder()

@@ -1,5 +1,5 @@
 use {
-    crate::error::{SemtexError, Result},
+    crate::error::{Result, SemtexError},
     teloxide::utils::command::BotCommands,
     tracing::error,
 };
@@ -9,20 +9,36 @@ use {
 pub enum Command {
     #[command(rename = "start", description = "Start the telegram bot")]
     Start,
-    #[command(rename = "start_bot", description = "Start the trading bot")]
+    #[command(
+        rename = "start_bot",
+        description = "Start the trading bot - both buys and sells"
+    )]
     StartBot,
-    #[command(rename = "stop_bot", description = "Stop the trading bot")]
+    #[command(
+        rename = "stop_bot",
+        description = "Stop the trading bot - both buys and sells"
+    )]
     StopBot,
     #[command(
-        rename = "balances",
-        description = "Display all the balances in the wallet"
+        rename = "stop_buys",
+        description = "Stop buys only"
     )]
-    Balances,
+    StopBuys,
     #[command(
-        rename = "positions",
-        description = "Display all currently open positions"
+        rename = "stop_sells",
+        description = "Stop sells only"
     )]
-    Positions,
+    StopSells,
+    #[command(
+        rename = "resume_buys",
+        description = "Resume buys only"
+    )]
+    ResumeBuys,
+    #[command(
+        rename = "resume_sells",
+        description = "Resume sells only"
+    )]
+    ResumeSells,
     #[command(
         rename = "emergency_sell",
         description = "Close all currently open positions"
@@ -33,6 +49,16 @@ pub enum Command {
         description = "Close all currently open positions and transfer to a designated wallet"
     )]
     Lockdown,
+    #[command(
+        rename = "balances",
+        description = "Display all the balances in the wallet"
+    )]
+    Balances,
+    #[command(
+        rename = "positions",
+        description = "Display all currently open positions"
+    )]
+    Positions,
     #[command(
         rename = "display_secret",
         description = "Displays the secret key to the wallet used by this bot"
@@ -67,6 +93,10 @@ impl Command {
             Command::Start => "start",
             Command::StartBot => "start_bot",
             Command::StopBot => "stop_bot",
+            Command::StopBuys => "stop_buys",
+            Command::StopSells => "stop_sells",
+            Command::ResumeBuys => "resume_buys",
+            Command::ResumeSells => "resume_sells",
             Command::Balances => "balances",
             Command::Positions => "positions",
             Command::EmergencySell => "emergency_sell",

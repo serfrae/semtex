@@ -11,6 +11,7 @@ pub enum PositionManagerFlag {
     Run,
     Stop,
     Drain,
+    DrainWithdraw,
 }
 
 pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
@@ -75,6 +76,15 @@ where
                                 let _ = tokio::try_join!(recv_handle, read_handle);
                             }
                             let _ = self.drain_positions().await;
+                        }
+                        PositionManagerFlag::DrainWithdraw => {
+                            self.shutdown_signal.store(true, Ordering::SeqCst);
+                            if let (Some(recv_handle), Some(read_handle)) =
+                                (self.recv_handle.take(), self.read_handle.take())
+                            {
+                                let _ = tokio::try_join!(recv_handle, read_handle);
+                            }
+                            let _ = self.drain_withdraw().await;
                         }
                     }
                 },
@@ -195,6 +205,11 @@ where
         pos_future.await;
         tracing::info!("Positions drained...");
 
+        Ok(())
+    }
+
+    async fn drain_withdraw(&mut self) -> Result<()> {
+        let _ = self.drain_positions().await;
         Ok(())
     }
 }

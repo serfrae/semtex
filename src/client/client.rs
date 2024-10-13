@@ -10,7 +10,10 @@ use {
         collections::HashMap,
         future::Future,
         pin::Pin,
-        sync::{Arc, RwLock},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, RwLock,
+        },
     },
     tokio::time::{sleep, Duration},
 };
@@ -26,7 +29,7 @@ where
     workers: HashMap<u8, WorkerHandle>,
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
-    flag: Arc<RwLock<bool>>,
+    buy_flag: Arc<AtomicBool>,
     busy_flag: Arc<RwLock<u8>>,
 }
 
@@ -40,7 +43,7 @@ where
         rx: crossbeam_channel::Receiver<T>,
         tx: crossbeam_channel::Sender<T::Output>,
         worker_threads: usize,
-        flag: Arc<RwLock<bool>>,
+        buy_flag: Arc<AtomicBool>,
         busy_flag: Arc<RwLock<u8>>,
     ) -> Self {
         let pool = Arc::new(ThreadPool::new(worker_threads));
@@ -52,7 +55,7 @@ where
             workers,
             rx,
             tx,
-            flag,
+            buy_flag,
             busy_flag,
         }
     }
@@ -92,7 +95,7 @@ where
                 self.rx.clone(),
                 self.tx.clone(),
                 self.pool.clone(),
-                self.flag.clone(),
+                self.buy_flag.clone(),
                 self.busy_flag.clone(),
             );
             self.workers.insert(id, worker);
@@ -134,7 +137,7 @@ where
     config: ClientConfig,
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
-    trade_flag: Arc<RwLock<bool>>,
+    buy_flag: Arc<AtomicBool>,
     busy_flag: Arc<RwLock<u8>>,
 }
 
@@ -148,7 +151,7 @@ where
         rx: crossbeam_channel::Receiver<T>,
         tx: crossbeam_channel::Sender<T::Output>,
         pool: Arc<ThreadPool>,
-        trade_flag: Arc<RwLock<bool>>,
+        buy_flag: Arc<AtomicBool>,
         busy_flag: Arc<RwLock<u8>>,
     ) -> WorkerHandle {
         WorkerHandle::new(
@@ -156,7 +159,7 @@ where
                 config,
                 rx,
                 tx,
-                trade_flag,
+                buy_flag,
                 busy_flag,
             },
             pool,
@@ -191,17 +194,9 @@ where
             loop {
                 match self.rx.recv() {
                     Ok(data) => {
-                        match self.trade_flag.read() {
-                            Ok(flag) => {
-                                if !*flag {
-                                    tracing::debug!("Flag is false, skipping transaction...");
-                                    continue;
-                                }
-                            }
-                            Err(e) => {
-                                tracing::error!("Error reading flag: {}", e);
-                                continue;
-                            }
+                        if !self.buy_flag.load(Ordering::SeqCst) {
+                            tracing::debug!("Flag is false, skipping transaction...");
+                            continue;
                         }
 
                         tracing::info!("Incrementing busy flag...");
@@ -221,7 +216,10 @@ where
                                 output
                             }
                             Err(e) => {
-                                tracing::error!("Error getting transaction: {}. Setting bflag = false", e);
+                                tracing::error!(
+                                    "Error getting transaction: {}. Setting bflag = false",
+                                    e
+                                );
                                 while self.busy(false).is_err() {
                                     sleep(Duration::from_millis(100)).await;
                                 }
