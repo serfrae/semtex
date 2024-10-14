@@ -3,7 +3,7 @@ use {
         client::RpcManager,
         config::{load_config, ClientConfig, Config},
         error::Result,
-        position_manager::{PositionManager, PositionManagerFlag},
+        position_manager::{PositionManager, PositionFlag},
         processor::ProcessingManager,
         telegram::TelegramBot,
         types::{Protocol, ProtocolAccounts},
@@ -37,7 +37,7 @@ async fn main() -> Result<()> {
         api_key: solana_config_clone.api_key,
         target: None,
     };
-    let (pos_tx, pos_rx) = tokio::sync::mpsc::channel::<PositionManagerFlag>(1);
+    let (pos_tx, pos_rx) = tokio::sync::mpsc::channel::<PositionFlag>(1);
 
     info!("Creating teloxide bot...");
     let telegram_bot = TelegramBot::new(

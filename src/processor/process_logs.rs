@@ -7,15 +7,16 @@ use {
 };
 
 impl Processable for Response<RpcLogsResponse> {
-    type Output = (Protocol, Signature);
+    type Output = (Protocol, Signature, i64);
 
     fn process(&self) -> Option<Self::Output> {
         let span = tracing::span!(tracing::Level::INFO, "process");
         let _guard = span.enter();
         let (p, log) = identify_protocol(&self.value)?;
         tracing::info!("{:?}: Create Pool, Tx: {:?}", p, log.signature);
+        let now = chrono::Utc::now().timestamp();
 
-        Some((p, Signature::from_str(&log.signature).ok()?))
+        Some((p, Signature::from_str(&log.signature).ok()?, now))
     }
 }
 

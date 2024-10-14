@@ -14,17 +14,17 @@ use {
     tokio::time::{sleep, timeout, Duration},
 };
 
-impl Gettable for (Protocol, Signature) {
+impl Gettable for (Protocol, Signature, i64) {
     type Output = (i64, ProtocolAccounts);
     fn get(
-        input: (Protocol, Signature),
+        input: (Protocol, Signature, i64),
         config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<Self::Output>> + Send + 'static>> {
         let url = config.get_url();
         let max_retries = 3;
         let retry_delay = Duration::from_millis(500);
         let total_timeout = Duration::from_secs(10);
-        let (protocol, signature) = input;
+        let (protocol, signature, i64) = input;
 
         Box::pin(async move {
             let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
@@ -93,7 +93,7 @@ impl Gettable for (Protocol, Signature) {
 
             let mut accounts = accounts?;
             accounts.get_account_details(config.clone()).await?;
-            accounts.clone().execute_buy(config.clone()).await?;
+            accounts.clone().build_buy_ix(config.clone()).await?;
             let timestamp = chrono::Utc::now().timestamp();
 
             Ok((timestamp, accounts))

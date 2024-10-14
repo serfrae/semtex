@@ -4,6 +4,7 @@ use {
         config::{keypair::get_keypair_file, ClientConfig},
         error::{Result, SemtexError},
         get_discriminator,
+        protocols::{Side, TradeSide},
         types::Protocol,
     },
     anchor_lang::{prelude::*, AnchorDeserialize, AnchorSerialize},
@@ -13,7 +14,6 @@ use {
         instruction::{AccountMeta, Instruction},
         pubkey::Pubkey,
         signature::Signer,
-        transaction::Transaction,
     },
     spl_token_2022::{extension::StateWithExtensions, state::Mint},
     std::{future::Future, pin::Pin, str::FromStr},
@@ -34,11 +34,31 @@ pub struct SellArgs {
 
 #[derive(Clone, Debug)]
 pub struct PumpFun {
+    pub side: TradeSide,
     pub mint: (Pubkey, Option<Mint>, Option<Pubkey>),
     pub bonding_curve: (Pubkey, Option<PumpFunBCAccount>),
     pub assc_bonding_curve: Pubkey,
     pub global: (Pubkey, Option<PumpFunGlobalAccount>),
     pub event_authority: Pubkey,
+    pub timestamp: Option<i64>,
+}
+
+impl Side for PumpFun {
+    fn is_buy(&self) -> bool {
+        matches!(self.side, TradeSide::Buy)
+    }
+
+    fn is_sell(&self) -> bool {
+        matches!(self.side, TradeSide::Sell)
+    }
+
+    fn set_buy(&mut self) {
+        self.side = TradeSide::Buy;
+    }
+
+    fn set_sell(&mut self) {
+        self.side = TradeSide::Sell;
+    }
 }
 
 impl GetAccounts for PumpFun {
@@ -47,6 +67,7 @@ impl GetAccounts for PumpFun {
             return Err(SemtexError::MissingAccount);
         }
         Ok(Self {
+            side: TradeSide::Buy,
             mint: (
                 Pubkey::from_str(&accounts[Self::LOG_CREATE_MINT_IDX])?,
                 None,
@@ -64,6 +85,7 @@ impl GetAccounts for PumpFun {
                 None,
             ),
             event_authority: Pubkey::from_str(&accounts[Self::LOG_CREATE_EVENT_AUTHORITY_IDX])?,
+            timestamp: None,
         })
     }
 }
@@ -158,12 +180,12 @@ impl PumpFun {
 }
 
 impl Buyable for PumpFun {
-    type Output = ();
-    fn execute_buy(
+    type Output = [Instruction; 2];
+    fn build_buy_ix(
         self,
         config: ClientConfig,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + 'static + Send>> {
-        tracing::info!("Executing buy for PumpFun: {}", &self.mint.0);
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Instruction>>> + 'static + Send>> {
+        tracing::info!("Building sell ix for PumpFun: {}", &self.mint.0);
         Box::pin(async move {
             let client = RpcClient::new_with_timeouts_and_commitment(
                 config.get_url(),
@@ -250,30 +272,23 @@ impl Buyable for PumpFun {
                 data: ix_data,
             };
 
-            let tx = Transaction::new_signed_with_payer(
-                &[create_ata_ix, buy_ix],
-                Some(&pubkey),
-                &[&keypair],
-                client.get_latest_blockhash().await?,
-            );
-
-            let signature = client.send_and_confirm_transaction(&tx).await?;
-
-            tracing::info!("Buy transaction signature: {:?}", signature);
-
-            Ok(())
+            Ok(vec![create_ata_ix, buy_ix])
         })
+    }
+
+    fn set_timestamp(&mut self, timestamp: i64) {
+        self.timestamp = Some(timestamp);
     }
 }
 
 impl Sellable for PumpFun {
-    type Output = ();
-    fn execute_sell(
+    type Output = Vec<Instruction>;
+    fn build_sell_ix(
         self,
         config: ClientConfig,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Instruction>>> + Send + 'static>> {
         Box::pin(async move {
-            tracing::info!("Executing sell for: {}", &self.mint.0);
+            tracing::info!("Building sell ix for PumpFun: {}", &self.mint.0);
             let program_id = Pubkey::from_str(Protocol::PumpFun.into_str())?;
             let mut accounts = Vec::with_capacity(11);
             let keypair = get_keypair_file()?;
@@ -347,15 +362,6 @@ impl Sellable for PumpFun {
                 min_sol_output: 1,
             };
 
-            //let budget_limit_ix =
-            //    solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
-            //        150_000,
-            //    );
-            //let budget_ix =
-            //    solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
-            //        880_000,
-            //    );
-
             let ix_discriminator = get_discriminator("global", "sell");
             let mut ix_data = Vec::with_capacity(256);
             ix_data.extend_from_slice(&ix_discriminator);
@@ -367,41 +373,14 @@ impl Sellable for PumpFun {
                 data: ix_data,
             };
 
-            let max_retries = 12;
-            let sig_future = async {
-                let mut retries = 0;
-                loop {
-                    let latest_blockhash = client.get_latest_blockhash().await?;
-
-                    let tx = Transaction::new_signed_with_payer(
-                        &[ix.clone(), close_ata_ix.clone()],
-                        Some(&pubkey),
-                        &[&keypair],
-                        latest_blockhash,
-                    );
-                    match client.send_and_confirm_transaction(&tx).await {
-                        Ok(sig) => return Ok(sig),
-                        Err(e) if retries < max_retries => {
-                            retries += 1;
-                            tracing::warn!(
-                                "Error sending transaction (attempt {}): {}. Retrying...",
-                                retries,
-                                e
-                            );
-                            sleep(Duration::from_millis(500)).await;
-                        }
-                        Err(e) => return Err(SemtexError::from(e)),
-                    }
-                }
-            };
-
-            let signature = sig_future.await?;
-
-            tracing::info!("Sell transaction signature: {:?}", signature);
-
-            Ok(())
+            Ok(vec![ix, close_ata_ix])
         })
     }
+
+    fn get_timestamp(&self) -> Option<i64> {
+        self.timestamp
+    }
+
 }
 
 impl GetAccountDetails for PumpFun {
@@ -487,10 +466,13 @@ impl GetAccountDetails for PumpFun {
 
 impl GetDetails for PumpFun {
     fn get_details(&self) {
-        tracing::info!("{}", format!(
-            "Protocol: PumpFun\n 
+        tracing::info!(
+            "{}",
+            format!(
+                "Protocol: PumpFun\n 
             Mint: {}",
-            self.mint.0,
-        ));
+                self.mint.0,
+            )
+        );
     }
 }

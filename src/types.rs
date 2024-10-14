@@ -4,9 +4,18 @@ use {
         error::{Result, SemtexError},
         protocols::*,
     },
+    solana_sdk::instruction::Instruction,
     solana_transaction_status::UiInstruction,
     std::{future::Future, pin::Pin},
 };
+
+
+#[derive(Clone, Debug)]
+pub struct PST {
+    pub protocol: Protocol,
+    pub signature: Signature,
+    pub timestamp: i64,
+}
 
 pub type Signature = String;
 
@@ -119,11 +128,14 @@ impl GetAccountDetails for ProtocolAccounts {
 }
 
 impl Buyable for ProtocolAccounts {
-    type Output = ();
-    fn execute_buy(self, config: ClientConfig) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+    type Output = Vec<Instruction>;
+    fn build_buy_ix(
+        self,
+        config: ClientConfig,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Instruction>>> + Send + 'static>> {
         Box::pin(async move {
             Ok(match self {
-                Self::PumpFun(accounts) => accounts.execute_buy(config).await?,
+                Self::PumpFun(accounts) => accounts.build_buy_ix(config).await?,
                 //Self::Moonshot(_accounts) => return Err(SemtexError::Unimplemented),
                 //Self::Fluxbeam(_accounts) => return Err(SemtexError::Unimplemented),
                 //Self::Meteora(accounts) => Box::pin(accounts.get_account_details(config)),
@@ -131,20 +143,43 @@ impl Buyable for ProtocolAccounts {
             })
         })
     }
+
+    fn set_timestamp(&mut self, timestamp: i64) {
+        match self {
+            Self::PumpFun(accounts) => accounts.set_timestamp(timestamp),
+            //Self::Moonshot(accounts) => accounts.set_timestamp(timestamp),
+            //Self::Fluxbeam(accounts) => accounts.set_timestamp(timestamp),
+            //Self::Meteora(accounts) => accounts.set_timestamp(timestamp),
+            //Self::Raydium(accounts) => accounts.set_timestamp(timestamp),
+        }
+    }
 }
 
 impl Sellable for ProtocolAccounts {
-    type Output = ();
-    fn execute_sell(self, config: ClientConfig) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'static>> {
+    type Output = Vec<Instruction>;
+    fn build_sell_ix(
+        self,
+        config: ClientConfig,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Instruction>>> + Send + 'static>> {
         Box::pin(async move {
             Ok(match self {
-                Self::PumpFun(accounts) => accounts.execute_sell(config).await?,
+                Self::PumpFun(accounts) => accounts.build_sell_ix(config).await?,
                 //Self::Moonshot(_accounts) => return Err(SemtexError::Unimplemented),
                 //Self::Fluxbeam(_accounts) => return Err(SemtexError::Unimplemented),
                 //Self::Meteora(accounts) => Box::pin(accounts.get_account_details(config)),
                 //Self::Raydium(accounts) => Box::pin(accounts.get_account_details(config)),
             })
         })
+    }
+
+    fn get_timestamp(&self) -> Option<i64> {
+        match self {
+            Self::PumpFun(accounts) => accounts.get_timestamp(),
+            //Self::Moonshot(accounts) => accounts.get_timestamp(),
+            //Self::Fluxbeam(accounts) => accounts.get_timestamp(),
+            //Self::Meteora(accounts) => accounts.get_timestamp(),
+            //Self::Raydium(accounts) => accounts.get_timestamp(),
+        }
     }
 }
 

@@ -2,7 +2,7 @@ use {
     super::commands::Command,
     crate::{
         config::{keypair::*, load_config, ClientConfig},
-        positions::PositionManagerFlag,
+        positions::PositionFlag,
     },
     solana_client::{rpc_client::RpcClient, rpc_request::TokenAccountsFilter},
     solana_sdk::{
@@ -31,7 +31,7 @@ pub async fn handle_callback(
     bot: Bot,
     q: CallbackQuery,
     buy_flag: Arc<AtomicBool>,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
     let chat_id = q
@@ -64,7 +64,7 @@ pub async fn handle_command(
     msg: Message,
     cmd: Command,
     buy_flag: Arc<AtomicBool>,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
     handler(&bot, &cmd, &msg.chat.id, buy_flag, pos_tx, &client_config).await
@@ -75,7 +75,7 @@ async fn handler(
     cmd: &Command,
     chat_id: &ChatId,
     buy_flag: Arc<AtomicBool>,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
     client_config: &ClientConfig,
 ) -> ResponseResult<()> {
     match cmd {
@@ -189,13 +189,13 @@ async fn handle_start_bot(
     bot: &Bot,
     chat_id: &ChatId,
     buy_flag: Arc<AtomicBool>,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle start bot");
 
     buy_flag.store(true, Ordering::SeqCst);
 
-    pos_tx.send(PositionManagerFlag::Run).await.map_err(|e| {
+    pos_tx.send(PositionFlag::Run).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
@@ -219,10 +219,10 @@ async fn handle_stop_bot(
     bot: &Bot,
     chat_id: &ChatId,
     buy_flag: Arc<AtomicBool>,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle stop bot");
-    pos_tx.send(PositionManagerFlag::Stop).await.map_err(|e| {
+    pos_tx.send(PositionFlag::Stop).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
@@ -259,10 +259,10 @@ async fn handle_stop_buys(
 async fn handle_stop_sells(
     bot: &Bot,
     chat_id: &ChatId,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
 ) -> ResponseResult<()> {
     debug!("handle stop sell");
-    pos_tx.send(PositionManagerFlag::Stop).await.map_err(|e| {
+    pos_tx.send(PositionFlag::Stop).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
@@ -294,10 +294,10 @@ async fn handle_resume_buys(
 async fn handle_resume_sells(
     bot: &Bot,
     chat_id: &ChatId,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle resume sell");
-    pos_tx.send(PositionManagerFlag::Run).await.map_err(|e| {
+    pos_tx.send(PositionFlag::Run).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
@@ -385,11 +385,11 @@ async fn handle_emergency_sell(
     bot: &Bot,
     chat_id: &ChatId,
     buy_flag: Arc<AtomicBool>,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
 ) -> ResponseResult<()> {
     tracing::info!("handle emergency sell");
 
-    pos_tx.send(PositionManagerFlag::Drain).await.map_err(|e| {
+    pos_tx.send(PositionFlag::Drain).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
@@ -412,13 +412,13 @@ async fn handle_lockdown(
     chat_id: &ChatId,
     client_config: &ClientConfig,
     buy_flag: Arc<AtomicBool>,
-    pos_tx: Sender<PositionManagerFlag>,
+    pos_tx: Sender<PositionFlag>,
 ) -> ResponseResult<()> {
     let config = load_config().map_err(|e| RequestError::Api(ApiError::Unknown(e.to_string())))?;
     let url = client_config.get_url();
     let client = RpcClient::new_with_commitment(url, CommitmentConfig::confirmed());
 
-    pos_tx.send(PositionManagerFlag::Drain).await.map_err(|e| {
+    pos_tx.send(PositionFlag::Drain).await.map_err(|e| {
         error!("Error sending position signal: {}", e);
         RequestError::Api(ApiError::Unknown(e.to_string()))
     })?;
