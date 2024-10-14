@@ -18,7 +18,7 @@ pub struct PositionManager<T: Sellable + 'static + Send + Sync> {
     recv_handle: Option<JoinHandle<()>>,
     read_handle: Option<JoinHandle<()>>,
     positions: Arc<RwLock<Vec<T>>>,
-    pos_rx: crossbeam_channel::Receiver<Vec<T>>,
+    txn_rx: crossbeam_channel::Receiver<Vec<T>>,
     pos_tx: crossbeam_channel::Sender<T>,
     position_duration: i64,
     run_rx: mpsc::Receiver<PositionFlag>,
@@ -30,7 +30,7 @@ where
     T: Sellable + 'static + Send + Sync,
 {
     pub fn new(
-        pos_rx: crossbeam_channel::Receiver<Vec<T>>,
+        txn_rx: crossbeam_channel::Receiver<Vec<T>>,
         pos_tx: crossbeam_channel::Sender<T>,
         duration: i64,
         run_rx: mpsc::Receiver<PositionFlag>,
@@ -42,7 +42,7 @@ where
             recv_handle: None,
             read_handle: None,
             positions,
-            pos_rx,
+            txn_rx,
             pos_tx,
             position_duration: duration,
             run_rx,
@@ -100,7 +100,7 @@ where
     pub fn run_tasks(&mut self) {
         tracing::info!("Running position manager...");
         let positions = Arc::clone(&self.positions);
-        let rx = self.pos_rx.clone();
+        let rx = self.txn_rx.clone();
         let recv_signal = Arc::clone(&self.shutdown_signal);
         let read_signal = Arc::clone(&self.shutdown_signal);
 

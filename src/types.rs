@@ -73,11 +73,11 @@ impl Protocol {
         }
     }
 
-    pub fn get_accounts(&self, accounts: &[String]) -> Result<ProtocolAccounts> {
+    pub fn get_accounts(&self, accounts: &[String]) -> Result<Position> {
         Ok(match self {
             Self::Raydium => unimplemented!(),
             Self::Moonshot => unimplemented!(), //Accounts::Moonshot(MoonshotAccounts::get_accounts(accounts)?),
-            Self::PumpFun => ProtocolAccounts::PumpFun(PumpFun::get_accounts(accounts)?),
+            Self::PumpFun => Position::PumpFun(PumpFun::get_accounts(accounts)?),
             Self::Fluxbeam => unimplemented!(), //Accounts::Fluxbeam(FluxbeamAccounts::get_accounts(accounts)?),
             Self::Meteora => unimplemented!(),
         })
@@ -101,7 +101,7 @@ impl Protocol {
 }
 
 #[derive(Clone, Debug)]
-pub enum ProtocolAccounts {
+pub enum Position {
     PumpFun(PumpFun),
     //Moonshot(MoonshotAccounts),
     //Fluxbeam(FluxbeamAccounts),
@@ -109,7 +109,49 @@ pub enum ProtocolAccounts {
     //Raydium(RaydiumAccounts),
 }
 
-impl GetAccountDetails for ProtocolAccounts {
+impl Side for Position {
+    fn is_buy(&self) -> bool {
+        match self {
+            Self::PumpFun(accounts) => accounts.is_buy(),
+            //Self::Moonshot(accounts) => accounts.is_buy(),
+            //Self::Fluxbeam(accounts) => accounts.is_buy(),
+            //Self::Meteora(accounts) => accounts.is_buy(),
+            //Self::Raydium(accounts) => accounts.is_buy(),
+        }
+    }
+
+    fn is_sell(&self) -> bool {
+        match self {
+            Self::PumpFun(accounts) => accounts.is_sell(),
+            //Self::Moonshot(accounts) => accounts.is_sell(),
+            //Self::Fluxbeam(accounts) => accounts.is_sell(),
+            //Self::Meteora(accounts) => accounts.is_sell(),
+            //Self::Raydium(accounts) => accounts.is_sell(),
+        }
+    }
+
+    fn set_buy(&mut self) {
+        match self {
+            Self::PumpFun(accounts) => accounts.set_buy(),
+            //Self::Moonshot(accounts) => accounts.set_buy(),
+            //Self::Fluxbeam(accounts) => accounts.set_buy(),
+            //Self::Meteora(accounts) => accounts.set_buy(),
+            //Self::Raydium(accounts) => accounts.set_buy(),
+        }
+    }
+
+    fn set_sell(&mut self) {
+        match self {
+            Self::PumpFun(accounts) => accounts.set_sell(),
+            //Self::Moonshot(accounts) => accounts.set_sell(),
+            //Self::Fluxbeam(accounts) => accounts.set_sell(),
+            //Self::Meteora(accounts) => accounts.set_sell(),
+            //Self::Raydium(accounts) => accounts.set_sell(),
+        }
+    }
+}
+
+impl GetAccountDetails for Position {
     type Output = ();
     fn get_account_details(
         &mut self,
@@ -127,7 +169,7 @@ impl GetAccountDetails for ProtocolAccounts {
     }
 }
 
-impl Buyable for ProtocolAccounts {
+impl Buyable for Position {
     type Output = Vec<Instruction>;
     fn build_buy_ix(
         self,
@@ -155,7 +197,7 @@ impl Buyable for ProtocolAccounts {
     }
 }
 
-impl Sellable for ProtocolAccounts {
+impl Sellable for Position {
     type Output = Vec<Instruction>;
     fn build_sell_ix(
         self,
@@ -183,7 +225,7 @@ impl Sellable for ProtocolAccounts {
     }
 }
 
-impl GetDetails for ProtocolAccounts {
+impl GetDetails for Position {
     fn get_details(&self) {
         match self {
             Self::PumpFun(accounts) => accounts.get_details(),

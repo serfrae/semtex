@@ -21,8 +21,8 @@ pub struct TransactionManager<T>
 where
     T: Buyable + Sellable + Side + Clone + Send + Sync + 'static,
 {
-    ix_recv: Receiver<T>,
-    pos_tx: Sender<Vec<T>>,
+    pos_rx: Receiver<T>,
+    txn_tx: Sender<Vec<T>>,
     client_config: ClientConfig,
     build_handle: Option<JoinHandle<()>>,
     txn_handle: Option<JoinHandle<()>>,
@@ -32,20 +32,34 @@ impl<T> TransactionManager<T>
 where
     T: Buyable + Sellable + Side + Clone + Send + Sync + 'static,
 {
-    pub fn new(ix_recv: Receiver<T>, pos_tx: Sender<Vec<T>>, client_config: ClientConfig) -> Self {
+    pub fn new(pos_rx: Receiver<T>, txn_tx: Sender<Vec<T>>, client_config: ClientConfig) -> Self {
         Self {
-            ix_recv,
-            pos_tx,
+            pos_rx,
+            txn_tx,
             client_config,
             build_handle: None,
             txn_handle: None,
         }
     }
 
-    pub fn run(&mut self) {
+    pub async fn run(&mut self) -> Result<()> {
+        self.run_tasks();
+
+        let ctrl_c = tokio::spawn(async {
+            tokio::signal::ctrl_c()
+                .await
+                .expect("Failed to listen for ctrl-c");
+        });
+
+        let _ = tokio::try_join!(ctrl_c);
+
+        Ok(())
+    }
+
+    fn run_tasks(&mut self) {
         tracing::info!("Starting transaction manager tasks...");
-        let ix_recv = self.ix_recv.clone();
-        let pos_tx = self.pos_tx.clone();
+        let ix_recv = self.pos_rx.clone();
+        let txn_tx = self.txn_tx.clone();
         let (ixs_tx, ixs_rx) = crossbeam_channel::unbounded();
         let client_config = self.client_config.clone();
 
@@ -109,7 +123,7 @@ where
 
         self.txn_handle = Some(tokio::spawn({
             let client_config = client_config.clone();
-            let pos_tx = pos_tx.clone();
+            let pos_tx = txn_tx.clone();
             async move {
                 loop {
                     match ixs_rx.recv() {

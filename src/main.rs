@@ -1,12 +1,13 @@
 use {
     semtex::{
-        client::RpcManager,
+        client::PositionBuilder,
         config::{load_config, ClientConfig, Config},
         error::Result,
         position_manager::{PositionManager, PositionFlag},
+        transactions::TransactionManager,
         processor::ProcessingManager,
         telegram::TelegramBot,
-        types::{Protocol, ProtocolAccounts},
+        types::{Protocol, Position},
         ws::WsManager,
     },
     solana_client::pubsub_client::LogsSubscription,
@@ -37,37 +38,43 @@ async fn main() -> Result<()> {
         api_key: solana_config_clone.api_key,
         target: None,
     };
-    let (pos_tx, pos_rx) = tokio::sync::mpsc::channel::<PositionFlag>(1);
+    let (flag_tx, flag_rx) = tokio::sync::mpsc::channel::<PositionFlag>(1);
 
     info!("Creating teloxide bot...");
     let telegram_bot = TelegramBot::new(
         config.bot,
         client_config.clone(),
         Arc::clone(&buy_flag),
-        pos_tx,
+        flag_tx,
     );
 
     let (ws_tx, ws_rx) = crossbeam_channel::unbounded::<Response<RpcLogsResponse>>();
     let (proc_tx, proc_rx) = crossbeam_channel::unbounded::<(Protocol, Signature)>();
-    let (rpc_pool_tx, rpc_pool_rx) = crossbeam_channel::unbounded::<(i64, ProtocolAccounts)>();
+    let (pos_tx, pos_rx) = crossbeam_channel::unbounded::<Position>();
+    let (txn_tx, txn_rx) = crossbeam_channel::unbounded::<Vec<Position>>();
 
     info!("Creating solana pubsub client...");
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
     let mut proc_manager =
         ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5, busy_flag.clone());
-    let mut rpc_transaction_manager = RpcManager::<(Protocol, Signature)>::new(
+    let mut position_builder = PositionBuilder::<(Protocol, Signature)>::new(
         client_config.clone(),
         proc_rx,
-        rpc_pool_tx,
+        pos_tx.clone(),
         2,
         buy_flag.clone(),
         busy_flag,
     );
-    let mut position_manager = PositionManager::<ProtocolAccounts>::new(
-        client_config,
-        rpc_pool_rx,
-        trade_duration,
+    let mut txn_manager = TransactionManager::<Position>::new(
         pos_rx,
+        txn_tx,
+        client_config.clone(),
+    );
+    let mut position_manager = PositionManager::<Position>::new(
+        txn_rx,
+        pos_tx,
+        trade_duration,
+        flag_rx,
     );
 
     let mut handles = Vec::with_capacity(5);
@@ -77,11 +84,15 @@ async fn main() -> Result<()> {
     info!("Running processors...");
     handles.push(tokio::spawn(async move { proc_manager.run().await }));
 
-    info!("Running rpc clients...");
+    info!("Running position builders...");
     handles.push(tokio::spawn(
-        async move { rpc_transaction_manager.run().await },
+        async move { position_builder.run().await },
     ));
 
+    info!("Running transaction manager...");
+    handles.push(tokio::spawn(async move { txn_manager.run().await }));
+
+    info!("Running position manager...");
     handles.push(tokio::spawn(async move { position_manager.run().await }));
 
     info!("Running telegram bot...");

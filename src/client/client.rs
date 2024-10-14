@@ -18,7 +18,7 @@ use {
     tokio::time::{sleep, Duration},
 };
 
-pub struct RpcManager<T>
+pub struct PositionBuilder<T>
 where
     T: Gettable,
     T::Output: Send + 'static,
@@ -33,7 +33,7 @@ where
     busy_flag: Arc<RwLock<u8>>,
 }
 
-impl<T> RpcManager<T>
+impl<T> PositionBuilder<T>
 where
     T: Gettable,
     T::Output: Send + 'static,
@@ -83,7 +83,7 @@ where
     }
 }
 
-impl<T> WorkerManager for RpcManager<T>
+impl<T> WorkerManager for PositionBuilder<T>
 where
     T: Gettable,
     T::Output: Send + 'static,
