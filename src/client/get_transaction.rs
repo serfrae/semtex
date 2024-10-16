@@ -51,6 +51,9 @@ impl Gettable for (Protocol, Signature) {
                                 retries,
                                 e
                             );
+                            if e.to_string().contains("invalid type: null") {
+                                continue;
+                            }
                             sleep(retry_delay).await;
                         }
                         Err(e) => return Err(SemtexError::from(e)),
@@ -93,7 +96,6 @@ impl Gettable for (Protocol, Signature) {
 
             let mut accounts = accounts?;
             accounts.get_account_details(config.clone()).await?;
-            accounts.clone().build_buy_ix(config.clone()).await?;
 
             Ok(accounts)
         })

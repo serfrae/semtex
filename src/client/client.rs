@@ -2,7 +2,7 @@ use {
     super::Gettable,
     crate::{
         config::ClientConfig,
-        error::{Result, SemtexError},
+        error::Result,
         pool::ThreadPool,
         worker::{Worker, WorkerHandle, WorkerManager},
     },
@@ -12,10 +12,9 @@ use {
         pin::Pin,
         sync::{
             atomic::{AtomicBool, Ordering},
-            Arc, RwLock,
+            Arc,
         },
     },
-    tokio::time::{sleep, Duration},
 };
 
 pub struct PositionBuilder<T>
@@ -30,7 +29,6 @@ where
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
     buy_flag: Arc<AtomicBool>,
-    busy_flag: Arc<RwLock<u8>>,
 }
 
 impl<T> PositionBuilder<T>
@@ -44,7 +42,6 @@ where
         tx: crossbeam_channel::Sender<T::Output>,
         worker_threads: usize,
         buy_flag: Arc<AtomicBool>,
-        busy_flag: Arc<RwLock<u8>>,
     ) -> Self {
         let pool = Arc::new(ThreadPool::new(worker_threads));
         let workers = HashMap::with_capacity(worker_threads);
@@ -56,7 +53,6 @@ where
             rx,
             tx,
             buy_flag,
-            busy_flag,
         }
     }
 
@@ -96,7 +92,6 @@ where
                 self.tx.clone(),
                 self.pool.clone(),
                 self.buy_flag.clone(),
-                self.busy_flag.clone(),
             );
             self.workers.insert(id, worker);
         })
@@ -138,7 +133,6 @@ where
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
     buy_flag: Arc<AtomicBool>,
-    busy_flag: Arc<RwLock<u8>>,
 }
 
 impl<T> RpcClient<T>
@@ -152,7 +146,6 @@ where
         tx: crossbeam_channel::Sender<T::Output>,
         pool: Arc<ThreadPool>,
         buy_flag: Arc<AtomicBool>,
-        busy_flag: Arc<RwLock<u8>>,
     ) -> WorkerHandle {
         WorkerHandle::new(
             Self {
@@ -160,27 +153,9 @@ where
                 rx,
                 tx,
                 buy_flag,
-                busy_flag,
             },
             pool,
         )
-    }
-
-    fn busy(&self, state: bool) -> Result<()> {
-        match self.busy_flag.write() {
-            Ok(mut flag) => {
-                if state {
-                    *flag += 1;
-                } else {
-                    *flag -= 1;
-                }
-                Ok(())
-            }
-            Err(e) => {
-                tracing::error!("Error writing busy flag: {}", e);
-                return Err(SemtexError::RwLockError(e.to_string()));
-            }
-        }
     }
 }
 
@@ -200,29 +175,11 @@ where
                         }
 
                         tracing::debug!("Incrementing busy flag...");
-                        while self.busy(true).is_err() {
-                            tracing::info!("Retrying increment bflag...");
-                            sleep(Duration::from_millis(100)).await;
-                        }
 
                         let output = match T::get(data, self.config.clone()).await {
-                            Ok(output) => {
-                                tracing::debug!("Txn successful, setting busy flag to false...");
-                                tracing::debug!("Decrementing busy flag...");
-                                while self.busy(false).is_err() {
-                                    tracing::debug!("Retrying bflag = true...");
-                                    sleep(Duration::from_millis(100)).await;
-                                }
-                                output
-                            }
+                            Ok(output) => output,
                             Err(e) => {
-                                tracing::error!(
-                                    "Error getting transaction: {}. Decrementing busy flag...",
-                                    e
-                                );
-                                while self.busy(false).is_err() {
-                                    sleep(Duration::from_millis(100)).await;
-                                }
+                                tracing::error!("Error getting transaction: {}. Skipping...", e);
                                 continue;
                             }
                         };

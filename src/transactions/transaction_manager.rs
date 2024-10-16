@@ -10,7 +10,7 @@ use {
         commitment_config::CommitmentConfig, instruction::Instruction, signature::Signer,
         transaction::Transaction,
     },
-    std::future::Future,
+    std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, future::Future},
     tokio::{
         task::JoinHandle,
         time::{Duration, Instant},
@@ -24,6 +24,7 @@ where
     pos_rx: Receiver<T>,
     txn_tx: Sender<Vec<T>>,
     client_config: ClientConfig,
+    fee_flag: Arc<AtomicBool>,
     build_handle: Option<JoinHandle<()>>,
     txn_handle: Option<JoinHandle<()>>,
 }
@@ -32,11 +33,12 @@ impl<T> TransactionManager<T>
 where
     T: Buyable + Sellable + Side + Clone + Send + Sync + 'static,
 {
-    pub fn new(pos_rx: Receiver<T>, txn_tx: Sender<Vec<T>>, client_config: ClientConfig) -> Self {
+    pub fn new(pos_rx: Receiver<T>, txn_tx: Sender<Vec<T>>, client_config: ClientConfig, fee_flag: Arc<AtomicBool>) -> Self {
         Self {
             pos_rx,
             txn_tx,
             client_config,
+            fee_flag,
             build_handle: None,
             txn_handle: None,
         }
@@ -60,24 +62,37 @@ where
         tracing::info!("Starting transaction manager tasks...");
         let ix_recv = self.pos_rx.clone();
         let txn_tx = self.txn_tx.clone();
-        let (ixs_tx, ixs_rx) = crossbeam_channel::unbounded();
+        let (ixs_tx, ixs_rx) = crossbeam_channel::unbounded::<Vec<T>>();
         let client_config = self.client_config.clone();
 
         self.build_handle = Some(tokio::spawn(async move {
-            let timeout_duration = Duration::from_millis(400);
+            let timeout_duration = Duration::from_millis(10000);
             loop {
-                let start = Instant::now();
+                let mut start: Option<Instant> = None;
+                let mut ixs: Vec<T> = Vec::with_capacity(4);
 
                 loop {
-                    let mut ixs: Vec<T> = Vec::with_capacity(9);
-                    let remaining_time = timeout_duration.checked_sub(start.elapsed()).unwrap();
+                    let remaining_time = match start {
+                        Some(start_time) => {
+                            match timeout_duration.checked_sub(start_time.elapsed()) {
+                                Some(remaining_time) => remaining_time,
+                                None => Duration::from_millis(0),
+                            }
+                        }
+                        None => Duration::from_millis(u64::MAX),
+                    };
+
                     select! {
                         recv(ix_recv) -> ix => {
                             match ix {
                                 Ok(ix) => {
                                     ixs.push(ix);
 
-                                    if ixs.len() == 20 {
+                                    if start.is_none() {
+                                        start = Some(Instant::now());
+                                    }
+
+                                    if ixs.len() == 4 {
                                         tracing::info!("Sending instructions to transaction task...");
                                         match ixs_tx.send(ixs.clone()) {
                                             Ok(_) => ixs.clear(),
@@ -86,6 +101,7 @@ where
                                                 break;
                                             }
                                         }
+                                        start = None;
                                     }
                                 }
                                 Err(e) => {
@@ -96,26 +112,18 @@ where
                         }
 
                         default(remaining_time) => {
-                            if !ixs.is_empty() {
-                                tracing::info!("Sending instructions to transaction task...");
-                                match ixs_tx.send(ixs.clone()) {
-                                    Ok(_) => ixs.clear(),
-                                    Err(e) => {
+                            if let Some(start_time) = start {
+                                if start_time.elapsed() >= timeout_duration && !ixs.is_empty() {
+                                    tracing::info!("Timeout reached, sending remaining instructions to transaction task...");
+                                    if let Err(e) = ixs_tx.send(ixs.clone()) {
                                         tracing::error!("Error sending instructions: {:?}", e);
-                                        break;
                                     }
+                                    ixs.clear();
+                                    start = None;
+                                    break;
                                 }
                             }
                         }
-                    }
-
-                    if start.elapsed() >= timeout_duration && !ixs.is_empty() {
-                        tracing::info!("Timeout reached, sending remaining instructions to transaction task...");
-                        if let Err(e) = ixs_tx.send(ixs.clone()) {
-                            tracing::error!("Error sending instructions: {:?}", e);
-                        }
-                        ixs.clear();
-                        break;
                     }
                 }
             }
@@ -124,16 +132,28 @@ where
         self.txn_handle = Some(tokio::spawn({
             let client_config = client_config.clone();
             let pos_tx = txn_tx.clone();
+            let fee_flag = Arc::clone(&self.fee_flag);
             async move {
                 loop {
                     match ixs_rx.recv() {
                         Ok(ixs) => {
                             let client_config = client_config.clone();
                             let pos_tx = pos_tx.clone();
+                            let fee_flag = Arc::clone(&fee_flag);
                             let _ = tokio::spawn(async move {
-                                let mut instructions: Vec<Instruction> = Vec::with_capacity(18);
-                                let mut buys: Vec<T> = Vec::with_capacity(9);
+                                let mut instructions: Vec<Instruction> = Vec::with_capacity(6);
+                                let mut buys: Vec<T> = Vec::with_capacity(10);
 
+                                if fee_flag.load(Ordering::SeqCst) {
+                                    instructions.push(
+                                        solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
+                                            600_000,
+                                        ));
+                                    instructions.push(
+                                        solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
+                                            880_000,
+                                        ));
+                                }
                                 for mut ix in ixs.into_iter() {
                                     if ix.is_buy() {
                                         match ix.clone().build_buy_ix(client_config.clone()).await {
@@ -175,41 +195,31 @@ where
                                     }
                                 };
                                 let pubkey = keypair.pubkey();
-                                let blockhash = TransactionManager::<T>::retry_with_backoff(
-                                    5,
-                                    1000,
-                                    || async {
-                                        client
-                                            .get_latest_blockhash()
-                                            .await
-                                            .map_err(SemtexError::SolanaClientError)
-                                    },
-                                )
-                                .await;
-
-                                let blockhash = match blockhash {
-                                    Ok(blockhash) => blockhash,
-                                    Err(e) => {
-                                        tracing::error!("Error getting blockhash: {:?}", e);
-                                        return;
-                                    }
-                                };
-
-                                let tx = Transaction::new_signed_with_payer(
-                                    &instructions,
-                                    Some(&pubkey),
-                                    &[&keypair],
-                                    blockhash,
-                                );
 
                                 let signature = TransactionManager::<T>::retry_with_backoff(
                                     5,
-                                    1000,
+                                    2000,
                                     || async {
-                                        client
-                                            .send_and_confirm_transaction(&tx)
-                                            .await
-                                            .map_err(SemtexError::SolanaClientError)
+                                        let blockhash = client.get_latest_blockhash().await;
+                                        match blockhash {
+                                            Ok(hash) => {
+                                                let tx = Transaction::new_signed_with_payer(
+                                                    &instructions,
+                                                    Some(&pubkey),
+                                                    &[&keypair],
+                                                    hash,
+                                                );
+                                                tracing::info!(
+                                                    "Sending txn with ixs {:?}",
+                                                    instructions
+                                                );
+                                                client
+                                                    .send_and_confirm_transaction(&tx)
+                                                    .await
+                                                    .map_err(SemtexError::SolanaClientError)
+                                            }
+                                            Err(e) => Err(SemtexError::SolanaClientError(e)),
+                                        }
                                     },
                                 )
                                 .await;
@@ -217,21 +227,16 @@ where
                                 match signature {
                                     Ok(signature) => {
                                         tracing::info!("Txn Signature: {:?}", signature);
+                                        for buy in buys.iter_mut() {
+                                            buy.set_timestamp(chrono::Utc::now().timestamp());
+                                        }
+                                        if let Err(e) = pos_tx.send(buys) {
+                                            tracing::error!("Error sending positions: {:?}", e);
+                                        }
                                     }
                                     Err(e) => {
-                                        tracing::error!("Error receiving position: {:?}", e);
+                                        tracing::error!("Error sending transaction: {:?}", e);
                                         return;
-                                    }
-                                }
-
-                                for buy in buys.iter_mut() {
-                                    buy.set_timestamp(chrono::Utc::now().timestamp());
-                                }
-
-                                match pos_tx.send(buys) {
-                                    Ok(_) => {}
-                                    Err(e) => {
-                                        tracing::error!("Error sending positions: {:?}", e);
                                     }
                                 }
                             });

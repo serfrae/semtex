@@ -154,7 +154,7 @@ where
                         match positions.write() {
                             Ok(mut positions) => {
                                 tracing::debug!("Acquired write lock");
-                                for i in to_sell.iter() {
+                                for i in to_sell.iter().rev() {
                                     tracing::info!("Selling position: {}", i);
                                     let position = positions.remove(*i);
                                     if let Err(e) = pos_tx.send(position) {

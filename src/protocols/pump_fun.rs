@@ -185,7 +185,7 @@ impl Buyable for PumpFun {
         self,
         config: ClientConfig,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<Instruction>>> + 'static + Send>> {
-        tracing::info!("Building sell ix for PumpFun: {}", &self.mint.0);
+        tracing::info!("Building buy ix for PumpFun: {}", &self.mint.0);
         Box::pin(async move {
             let client = RpcClient::new_with_timeouts_and_commitment(
                 config.get_url(),
@@ -251,15 +251,6 @@ impl Buyable for PumpFun {
                 max_sol_cost: max_cost,
             };
 
-            //let budget_limit_ix =
-            //    solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_limit(
-            //        150_000,
-            //    );
-
-            //let budget_ix =
-            //    solana_sdk::compute_budget::ComputeBudgetInstruction::set_compute_unit_price(
-            //        880_000,
-            //    );
 
             let ix_discriminator = get_discriminator("global", "buy");
             let mut ix_data = Vec::with_capacity(256);

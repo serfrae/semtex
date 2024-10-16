@@ -16,6 +16,7 @@ pub struct TelegramBot {
     pub bot_config: BotConfig,
     pub client_config: ClientConfig,
     pub buy_flag: Arc<AtomicBool>,
+    pub fee_flag: Arc<AtomicBool>,
     pub pos_tx: Sender<PositionFlag>,
 }
 
@@ -24,6 +25,7 @@ impl TelegramBot {
         bot_config: BotConfig,
         client_config: ClientConfig,
         buy_flag: Arc<AtomicBool>,
+        fee_flag: Arc<AtomicBool>,
         pos_tx: Sender<PositionFlag>,
     ) -> Self {
         TelegramBot {
@@ -31,12 +33,14 @@ impl TelegramBot {
             bot_config,
             client_config,
             buy_flag,
+            fee_flag,
             pos_tx,
         }
     }
 
     pub async fn run(self) -> Result<()> {
         let buy_flag = Arc::clone(&self.buy_flag);
+        let fee_flag = Arc::clone(&self.fee_flag);
         let client_config = self.client_config.clone();
         let pos_tx = self.pos_tx.clone();
         let handler = dptree::entry()
@@ -45,12 +49,14 @@ impl TelegramBot {
                     .filter_command::<Command>()
                     .endpoint({
                         let buy_flag = Arc::clone(&buy_flag);
+                        let fee_flag = Arc::clone(&fee_flag);
                         move |bot: Bot, msg: Message, cmd: Command| {
                             handle_command(
                                 bot,
                                 msg,
                                 cmd,
                                 Arc::clone(&buy_flag),
+                                Arc::clone(&fee_flag),
                                 pos_tx.clone(),
                                 client_config.clone(),
                             )
@@ -63,6 +69,7 @@ impl TelegramBot {
                         bot,
                         q,
                         Arc::clone(&buy_flag),
+                        Arc::clone(&fee_flag),
                         self.pos_tx.clone(),
                         self.client_config.clone(),
                     )

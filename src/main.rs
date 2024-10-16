@@ -13,7 +13,7 @@ use {
     solana_client::pubsub_client::LogsSubscription,
     solana_rpc_client_api::response::{Response, RpcLogsResponse},
     solana_sdk::signature::Signature,
-    std::sync::{atomic::AtomicBool, Arc, RwLock},
+    std::sync::{atomic::AtomicBool, Arc},
     tracing::{info, span, Level},
 };
 
@@ -28,7 +28,7 @@ async fn main() -> Result<()> {
     info!("Getting config...");
     let config: Config = load_config()?;
     let buy_flag = Arc::new(AtomicBool::new(false));
-    let busy_flag = Arc::new(RwLock::new(0u8));
+    let fee_flag = Arc::new(AtomicBool::new(false));
     let trade_duration = config.trade.duration;
     let _trade_percent = config.trade.trade_percent;
     let solana_config_clone = config.solana.clone();
@@ -45,6 +45,7 @@ async fn main() -> Result<()> {
         config.bot,
         client_config.clone(),
         Arc::clone(&buy_flag),
+        Arc::clone(&fee_flag),
         flag_tx,
     );
 
@@ -56,19 +57,19 @@ async fn main() -> Result<()> {
     info!("Creating solana pubsub client...");
     let mut ws_manager = WsManager::<LogsSubscription>::new(config.solana, ws_tx);
     let mut proc_manager =
-        ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5, busy_flag.clone());
+        ProcessingManager::<Response<RpcLogsResponse>>::new(ws_rx, proc_tx, 5);
     let mut position_builder = PositionBuilder::<(Protocol, Signature)>::new(
         client_config.clone(),
         proc_rx,
         pos_tx.clone(),
         2,
         buy_flag.clone(),
-        busy_flag,
     );
     let mut txn_manager = TransactionManager::<Position>::new(
         pos_rx,
         txn_tx,
         client_config.clone(),
+        fee_flag,
     );
     let mut position_manager = PositionManager::<Position>::new(
         txn_rx,

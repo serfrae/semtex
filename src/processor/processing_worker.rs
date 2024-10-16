@@ -9,7 +9,7 @@ use {
         collections::HashMap,
         future::Future,
         pin::Pin,
-        sync::{Arc, RwLock},
+        sync::Arc,
     },
 };
 
@@ -23,7 +23,6 @@ where
     workers: HashMap<u8, WorkerHandle>,
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
-    busy_flag: Arc<RwLock<u8>>,
 }
 
 impl<T> ProcessingManager<T>
@@ -35,7 +34,6 @@ where
         rx: crossbeam_channel::Receiver<T>,
         tx: crossbeam_channel::Sender<T::Output>,
         worker_threads: usize,
-        busy_flag: Arc<RwLock<u8>>,
     ) -> Self {
         let pool = Arc::new(ThreadPool::new(worker_threads));
 
@@ -45,7 +43,6 @@ where
             workers: HashMap::with_capacity(worker_threads),
             rx,
             tx,
-            busy_flag,
         }
     }
 
@@ -85,7 +82,6 @@ where
                 self.rx.clone(),
                 self.tx.clone(),
                 self.pool.clone(),
-                self.busy_flag.clone(),
             );
 
             self.workers.insert(id, worker);
@@ -126,7 +122,6 @@ where
 {
     rx: crossbeam_channel::Receiver<T>,
     tx: crossbeam_channel::Sender<T::Output>,
-    busy_flag: Arc<RwLock<u8>>,
 }
 
 impl<T> ProcessingWorker<T>
@@ -138,9 +133,8 @@ where
         rx: crossbeam_channel::Receiver<T>,
         tx: crossbeam_channel::Sender<T::Output>,
         pool: Arc<ThreadPool>,
-        busy_flag: Arc<RwLock<u8>>,
     ) -> WorkerHandle {
-        WorkerHandle::new(Self { rx, tx, busy_flag }, pool)
+        WorkerHandle::new(Self { rx, tx }, pool)
     }
 }
 
@@ -154,18 +148,6 @@ where
             loop {
                 match self.rx.recv() {
                     Ok(data) => {
-                        match self.busy_flag.read() {
-                            Ok(flag) => {
-                                if *flag >= 2 {
-                                    continue;
-                                }
-                            }
-                            Err(e) => {
-                                tracing::error!("Error reading busy flag: {}", e);
-                                continue;
-                            }
-                        }
-
                         let output = match data.process() {
                             Some(data) => data,
                             None => {

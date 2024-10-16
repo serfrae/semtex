@@ -5,15 +5,12 @@ use {
         positions::PositionFlag,
     },
     solana_client::{rpc_client::RpcClient, rpc_request::TokenAccountsFilter},
-    solana_sdk::{
-        bs58, commitment_config::CommitmentConfig, pubkey::Pubkey, signature::Signer,
-        transaction::Transaction,
-    },
+    solana_sdk::{bs58, commitment_config::CommitmentConfig, pubkey::Pubkey, signature::Signer},
     std::{
         str::FromStr,
         sync::{
             atomic::{AtomicBool, Ordering},
-            Arc, RwLock,
+            Arc,
         },
     },
     teloxide::{
@@ -31,6 +28,7 @@ pub async fn handle_callback(
     bot: Bot,
     q: CallbackQuery,
     buy_flag: Arc<AtomicBool>,
+    fee_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
@@ -44,7 +42,16 @@ pub async fn handle_callback(
 
     if let Some(data) = q.data {
         if let Ok(cmd) = Command::from_str(data.as_str()) {
-            handler(&bot, &cmd, &chat_id, buy_flag, pos_tx, &client_config).await
+            handler(
+                &bot,
+                &cmd,
+                &chat_id,
+                buy_flag,
+                fee_flag,
+                pos_tx,
+                &client_config,
+            )
+            .await
         } else {
             error!("An invalid callback query was submitted");
             Err(teloxide::RequestError::Api(
@@ -64,10 +71,20 @@ pub async fn handle_command(
     msg: Message,
     cmd: Command,
     buy_flag: Arc<AtomicBool>,
+    fee_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionFlag>,
     client_config: ClientConfig,
 ) -> ResponseResult<()> {
-    handler(&bot, &cmd, &msg.chat.id, buy_flag, pos_tx, &client_config).await
+    handler(
+        &bot,
+        &cmd,
+        &msg.chat.id,
+        buy_flag,
+        fee_flag,
+        pos_tx,
+        &client_config,
+    )
+    .await
 }
 
 async fn handler(
@@ -75,6 +92,7 @@ async fn handler(
     cmd: &Command,
     chat_id: &ChatId,
     buy_flag: Arc<AtomicBool>,
+    fee_flag: Arc<AtomicBool>,
     pos_tx: Sender<PositionFlag>,
     client_config: &ClientConfig,
 ) -> ResponseResult<()> {
@@ -86,6 +104,12 @@ async fn handler(
         Command::StopSells => handle_stop_sells(bot, chat_id, pos_tx).await?,
         Command::ResumeBuys => handle_resume_buys(bot, chat_id, buy_flag).await?,
         Command::ResumeSells => handle_resume_sells(bot, chat_id, pos_tx).await?,
+        Command::IncreasePriorityFee => {
+            handle_increase_priority_fee(bot, chat_id, fee_flag).await?
+        }
+        Command::DecreasePriorityFee => {
+            handle_decrease_priority_fee(bot, chat_id, fee_flag).await?
+        }
         Command::Balances => handle_balances(bot, chat_id, client_config).await?,
         Command::Positions => handle_positions(bot, chat_id, client_config).await?,
         Command::EmergencySell => handle_emergency_sell(bot, chat_id, buy_flag, pos_tx).await?,
@@ -119,6 +143,10 @@ Please select an option:
 
 <b>Resume Sells:</b> Resumes sells only
 
+<b>Increase Fee:</b> Increases the priority fee for transactions
+
+<b>Decrease Fee:</b> Decreases the priority fee for transactions
+
 <b>Balances:</b> Displays all tokens and their respective balances
 
 <b>Positions:</b> Displays all open positions and their current performance
@@ -141,16 +169,20 @@ fn create_keyboard() -> InlineKeyboardMarkup {
             InlineKeyboardButton::callback("🛑 Stop Bot", "stop_bot"),
         ],
         vec![
-            InlineKeyboardButton::callback("🟢 Stop Buys", "stop_buys"),
-            InlineKeyboardButton::callback("🛑 Stop Sells", "stop_sells"),
+            InlineKeyboardButton::callback("🔺 Stop Buys", "stop_buys"),
+            InlineKeyboardButton::callback("🔻 Stop Sells", "stop_sells"),
         ],
         vec![
-            InlineKeyboardButton::callback("🟢 Resume Buys", "resume_buys"),
-            InlineKeyboardButton::callback("🛑 Resume Sells", "resume_sells"),
+            InlineKeyboardButton::callback("💲 Resume Buys", "resume_buys"),
+            InlineKeyboardButton::callback("💱 Resume Sells", "resume_sells"),
         ],
         vec![
             InlineKeyboardButton::callback("🚨 Emergency Sell", "emergency_sell"),
             InlineKeyboardButton::callback("🔒 Lockdown", "lockdown"),
+        ],
+        vec![
+            InlineKeyboardButton::callback("➕ Increase Fee", "increase_fee"),
+            InlineKeyboardButton::callback("➖ Decrease Fee", "decrease_fee"),
         ],
         vec![
             InlineKeyboardButton::callback("📈 Positions", "positions"),
@@ -430,6 +462,45 @@ async fn handle_lockdown(
 
 /// Withdraw funds to an external wallet
 async fn handle_withdraw() -> ResponseResult<()> {
+    Ok(())
+}
+
+async fn handle_increase_priority_fee(
+    bot: &Bot,
+    chat_id: &ChatId,
+    fee_flag: Arc<AtomicBool>,
+) -> ResponseResult<()> {
+    tracing::info!("handle increase priority fee");
+    bot.send_message(*chat_id, "Increasing priority fee...")
+        .await?;
+    fee_flag.store(true, Ordering::SeqCst);
+
+    bot.send_message(*chat_id, "Priority fee increased.")
+        .await?;
+    bot.send_message(*chat_id, main_text())
+        .parse_mode(ParseMode::Html)
+        .reply_markup(create_keyboard())
+        .await?;
+
+    Ok(())
+}
+
+async fn handle_decrease_priority_fee(
+    bot: &Bot,
+    chat_id: &ChatId,
+    fee_flag: Arc<AtomicBool>,
+) -> ResponseResult<()> {
+    tracing::info!("handle decrease priority fee");
+    bot.send_message(*chat_id, "Decreasing priority fee...")
+        .await?;
+    fee_flag.store(false, Ordering::SeqCst);
+    bot.send_message(*chat_id, "Priority fee decreased.")
+        .await?;
+    bot.send_message(*chat_id, main_text())
+        .parse_mode(ParseMode::Html)
+        .reply_markup(create_keyboard())
+        .await?;
+
     Ok(())
 }
 

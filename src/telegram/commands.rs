@@ -19,26 +19,24 @@ pub enum Command {
         description = "Stop the trading bot - both buys and sells"
     )]
     StopBot,
-    #[command(
-        rename = "stop_buys",
-        description = "Stop buys only"
-    )]
+    #[command(rename = "stop_buys", description = "Stop buys only")]
     StopBuys,
-    #[command(
-        rename = "stop_sells",
-        description = "Stop sells only"
-    )]
+    #[command(rename = "stop_sells", description = "Stop sells only")]
     StopSells,
-    #[command(
-        rename = "resume_buys",
-        description = "Resume buys only"
-    )]
+    #[command(rename = "resume_buys", description = "Resume buys only")]
     ResumeBuys,
-    #[command(
-        rename = "resume_sells",
-        description = "Resume sells only"
-    )]
+    #[command(rename = "resume_sells", description = "Resume sells only")]
     ResumeSells,
+    #[command(
+        rename = "increase_fee",
+        description = "Increase the priority fee for the trades"
+    )]
+    IncreasePriorityFee,
+    #[command(
+        rename = "decrease_fee",
+        description = "Decrease the priority fee for the trades"
+    )]
+    DecreasePriorityFee,
     #[command(
         rename = "emergency_sell",
         description = "Close all currently open positions"
@@ -78,6 +76,8 @@ impl Command {
             "stop_sells" => Ok(Self::StopSells),
             "resume_buys" => Ok(Self::ResumeBuys),
             "resume_sells" => Ok(Self::ResumeSells),
+            "increase_fee" => Ok(Self::IncreasePriorityFee),
+            "decrease_fee" => Ok(Self::DecreasePriorityFee),
             "balances" => Ok(Self::Balances),
             "positions" => Ok(Self::Positions),
             "emergency_sell" => Ok(Self::EmergencySell),
@@ -101,6 +101,8 @@ impl Command {
             Command::StopSells => "stop_sells",
             Command::ResumeBuys => "resume_buys",
             Command::ResumeSells => "resume_sells",
+            Command::IncreasePriorityFee => "increase_fee",
+            Command::DecreasePriorityFee => "decrease_fee",
             Command::Balances => "balances",
             Command::Positions => "positions",
             Command::EmergencySell => "emergency_sell",
