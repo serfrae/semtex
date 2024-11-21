@@ -50,3 +50,4 @@ Trading can be halted at any time by selecting `Stop` from the Telegram bot menu
 Other instructions are available in the Telegram bot menu.
 
 To withdraw funds at this point the simplest way is to use the solana cli or copy the secret key into a wallet of your choice like Phantom or Backpack and transfer using their interfaces.
+# semtexv2-fix
