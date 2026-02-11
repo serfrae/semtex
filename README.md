@@ -1,4 +1,5 @@
 # Semtex - Solana dEx Market Telegram EXecutor 
+NOTE: This was a toy project to basically wash trade pumpfun pools, is not suitable for personal use.
 
 ## Setup
 First edit the `Config.toml` file to include your: 
